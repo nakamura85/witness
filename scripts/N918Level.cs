@@ -261,8 +261,10 @@ public partial class N918Level : Node2D
     public bool SuppressAutoDialogue;
     private float _lastDryToast = -99f;
     private static Font _signFont;
-    // v3.81：柳条湖木牌板身贴图 —— 从 door_leaf_burnt.png 裁片提取，与房屋/铁轨同一支笔
-    private static Texture2D _signWoodTex;
+    // v4.08：木牌（liutiaohu_sign_wood.png）退役，站牌接位；贴图文件保留备查。
+    // v4.08：满铁式白底墨字站牌（柳条湖 + 南满铁路小字 + 木立柱烘进贴图），
+    // 生成脚本 tools/bridge_restyle/make_station_board.py。
+    private static Texture2D _stationBoardTex;
     // v3.87：南满铁路里程标贴图 —— 同源 door_leaf_burnt.png 裁片去饱和压成风化石面，
     // 按真实矮方柱形制 + 全局钢笔淡彩风格生成（见 tools/bridge_restyle/make_kilometer_post.py）。
     // 取代 3811-3825 原有的纯程序化白块（规整矩形 + 工整黑框 + 三条等距横线）。
@@ -293,7 +295,10 @@ public partial class N918Level : Node2D
         AddRailBlastProp();   // v4.01: 柳条湖被炸铁轨水墨生成贴图（独立前景节点，避免被房屋/沙袋盖住）
         // v3.64b: CoverArt 在构造函数里就入树并先落位一次，那时房屋还没建；
         // 这里才是唯一能拿到完整门口/占地的时机，注入后重算落位。
-        _coverArt.DoorXs = _doorXsAll.ToArray();
+        // v4.08: DoorXs 只注入【可进入】房屋的真实门口——远景排废墟的
+        // "门"是装饰（贴图无门的按 0.18 兜底凭空造门），不该参与沙包避让，
+        // 否则搜索算法会被假门口推来推去、把沙包挤到奇怪的位置。
+        _coverArt.DoorXs = _houses.Select(h => h.DoorX).ToArray();
         _coverArt.HouseSpans = _houses.SelectMany(h => new[] { h.Position.X, h.HalfW * 2f }).ToArray();
         _coverArt.RebuildLayout();
         BuildPlayer();
@@ -366,17 +371,22 @@ public partial class N918Level : Node2D
             350f * hr.RandfRange(0.90f, 1.10f), false, 16f + hr.RandfRange(-7f, 8f), hr.RandfRange(-6f, 6f));
         AddHouse("f4", 1820f + hr.RandfRange(-50f, 50f), "house_posts_autumn",
             210f * hr.RandfRange(0.90f, 1.10f), false, 19f + hr.RandfRange(-8f, 7f), hr.RandfRange(-5f, 7f));
-        AddHouse("f3", 2280f + hr.RandfRange(-50f, 50f), "house_burned_near_autumn",
+        AddHouse("f3", 2240f + hr.RandfRange(-30f, 30f), "house_burned_near_autumn",
             331f * hr.RandfRange(0.90f, 1.10f), false, 12f + hr.RandfRange(-5f, 9f), hr.RandfRange(-6f, 5f));
 
+        // v4.08: h4 删除——先移远景排(3580, lift 18)后实算 house_posts 高只有
+        // 160px，被 h3(362 高) 整体挡住等于白给；近景排 h2→h3→comm→station
+        // 的街巷节奏（间隔 34/200/270）已经足够，少一栋更清爽。
         // 近景可进入：柳条湖巡道工小屋（h1 已在其前）与北大营外民居
         AddHouse("h2", 2720f + hr.RandfRange(-28f, 28f), "house_intact_near_autumn",
             HouseWidthForWall("house_intact_near_autumn", WallH), true, 0f, hr.RandfRange(-3f, 3f));
         // 民居群：完整民居 + 屋顶坍塌院落
-        AddHouse("h3", 3300f + hr.RandfRange(-45f, 45f), "house_ruined_near_autumn",
+        // v4.08: h3 3300±45 → 3390±15——旧 x 加 556 宽会伸到 3901，与 h4 旧位
+        // (3755+) 重叠成「贴贴民宅」；且 h2 尾最坏(3304) 与 h3 头只隔 6px。
+        // 现在 h2 尾(3304) 到 h3 头(3375) 最坏留 71px 街巷，
+        // h3 尾(3961) 到 comm 头(4084) 最坏留 123px。
+        AddHouse("h3", 3390f + hr.RandfRange(-15f, 15f), "house_ruined_near_autumn",
             HouseWidthForWall("house_ruined_near_autumn", WallH), true, 0f, hr.RandfRange(-4f, 4f));
-        AddHouse("h4", 3800f + hr.RandfRange(-45f, 45f), "house_posts_autumn",
-            HouseWidthForWall("house_posts_autumn", WallH), false, 0f, hr.RandfRange(-4f, 4f));
         // 通信据点（无线电发信机）：铁路在其后由房屋遮挡，读成「村后铁轨」而非「屋前铁轨」
         // v3.67：通信据点落在断轨爆破点之前的旱地上；九一八现场无桥面无桥台，
         // 不再引用江桥的坐标说明。它是通关关键机位，只给 ±18 微错落。
@@ -384,7 +394,8 @@ public partial class N918Level : Node2D
         // 腾出动线。HouseWidthForWall("radio_station") 实算 361×453，是全场第二大的房子，
         // 卡在断口(4532)与车站之间把站前挤死；300×377 仍是像样的两层据点，
         // 且明确小于车站（层级：车站 > 据点 > 民居不成立时车站层级错误）。
-        // 沙包垛 4160 正好落在据点门前，成为据点前的防御工事（与旧布局意图一致）。
+        // v4.08: 沙包垛不再落门前（旧 4160 顶门，用户指出误触躲沙包），
+        // 最近的一道在 4560——据点东侧、车站以西的空隙里。
         // 断口(4532)仍在据点东侧，通信兵沿铁路走过去发报的动线不变。
         AddHouse("comm", 4120f + hr.RandfRange(-18f, 18f), "radio_station", 300f, true, 0f);
         // v4.07b: 南满铁路火车站——用户铁律「车站必须比民房大一点」。
@@ -656,9 +667,10 @@ public partial class N918Level : Node2D
     /// v4.02: 柳条湖被炸铁轨——同源钢笔淡彩水墨侧视生成贴图 rail_blast_wash.png。
     /// 重做掉 v4.01 的俯视弹坑 + 白雾边 + 圆管钢轨：改为横版侧视的扁钢轨断头 +
     /// 道砟 + 焦土，与两侧平铺铁轨同一视角。纸背景已连通域抠成透明，无白边残留。
-    /// 独立节点 ZIndex=1：盖住据点房子(z=-3)与地面(z=-10)，
-    /// 但仍在士兵(z=2/3)与沙袋(z=5)之下——残骸铺在地上、人站在铁轨旁，层级正确。
-    /// 以断轨口为中心贴地，构图与旧版一致（两截断轨 + 中间断口），位置参数不变。
+    /// v4.08: 铁轨整体后置到 GroundY-26 纵深画层（用户：「铁轨要放在火车站
+    /// 后面那画层」），断轨特写跟着上去——ZIndex 1→-9（GroundArt 之上、
+    /// 房屋之下），并缩小 ~13% 退后一层；位置仍在据点与车站之间的空隙，
+    /// 玩家从前景看过去，断口正好露在站前纵深里。
     /// </summary>
     private void AddRailBlastProp()
     {
@@ -667,18 +679,17 @@ public partial class N918Level : Node2D
         if (tex == null) return;
         var sz = tex.GetSize();
         // v4.03: 新图是纯断口特写（两断头+焦土，420x410），只铺进缺口 4457-4607。
-        // v4.07b: bw 190→172（4446-4618）——木牌缩小后贴到车站西墙旁（4622-4706），
-        // 给牌留出东侧动线；172 仍完整覆盖缺口并保留羽化余量。
-        // 断口特写含完整铁轨纵向厚度，等比缩放会过高突出，故独立压高到 ~104px 贴地。
-        float bw = 172f;
-        float bh = 104f;
+        // v4.08: 172×104 → 150×90——后置纵深后按 0.87 缩小，与 railY=GroundY-26
+        // 的平铺轨同一透视；底边落在轨面下 4px，与路基衔接。
+        float bw = 150f;
+        float bh = 90f;
         float cx = 4532f;                                   // 缺口 4457-4607 正中，不再偏西 4480
         var prop = new Sprite2D
         {
             Texture = tex,
             Centered = false,
-            ZIndex = 1,
-            Position = new Vector2(cx - bw * 0.5f, GroundY + 6f - bh),
+            ZIndex = -9,
+            Position = new Vector2(cx - bw * 0.5f, GroundY - 22f - bh),
             Scale = new Vector2(bw / sz.X, bh / sz.Y),
             Modulate = new Color(1f, 1f, 1f, 1f),   // 纸白已抠净，保留水墨原色
         };
@@ -770,34 +781,29 @@ public partial class N918Level : Node2D
     /// <summary>
     /// Where each distant house stands.
     ///
-    /// Heights vary on purpose (38~118px). The parallax layer runs at 0.24 so
-    /// the horizontal spread gets squashed, and without a real size range every
-    /// house ends up the same size and the row looks printed rather than built.
+    /// Heights vary on purpose (36~110px). The parallax layer runs at 0.24 so
+    /// the horizontal spread gets squashed — but house SPRITE widths are NOT
+    /// squashed (wid = aspect × H, drawn 1:1). v4.08 重排：旧排布沿用了江桥的
+    /// 密集中段（2920/3060/3190 相邻仅隔 130~140），在 0.24 压缩下屏幕间隔
+    /// 只有 31~34px，而屋顶宽度近百 px——整排远景屋互相叠成一坨「贴贴屋」，
+    /// 用户指出「古代房子不会贴贴黏在一起」。现在逐对核过：
+    /// screenGap = midGap × 0.24 ≥ (w1+w2)/2 + 25，两两之间保证留空。
+    /// 东端也不再有任何远景屋落在据点/车站身后（消除与近景屋贴边的错觉）。
     /// </summary>
     public static readonly VillageHouse[] VillageHouses =
     {
-        // —— 九一八 · 沈阳北大营：驻军营盘。前排成排营房 + 一座木瞭望塔（见 DrawMidLandmark）。
+        // —— 九一八 · 沈阳北大营：驻军营盘。成排营房由 DrawMidLandmark 的
+        // beidaying_barracks 整组贴图承担（mid 980，宽 486：737-1223），
+        // 远景屋避开该区间，不再叠在营盘上。
         // 夜袭轰炸，所以黑烟（Smoke=2）明显比江桥那关多，整体读起来是“被炮火覆盖的军营”。
-        // 这套排布刻意和 JiangqiaoLevel 的 VillageHouses 错开，让两关远景不再一模一样。
-        new("village_autumn", -700f, 112f, false, 2, new Vector2(0.482f, 0.152f), true),   // 被轰的长营房
-        new("house_intact_near_autumn", -430f, 82f, true, 1, new Vector2(0.700f, 0.147f)),  // 卫兵房，还在冒烟
-        new("house_skeleton_near_autumn", -250f, 64f, false, 2, new Vector2(0.45f, 0.42f)),
-        new("house_posts_autumn", -90f, 40f, true, 0, new Vector2(0.50f, 0.50f)),
-        new("house_ruined_near_autumn", 80f, 72f, false, 2, new Vector2(0.45f, 0.26f)),
-
-        // —— 营门：立着的主房 + 一座在烧的营房
-        new("house_intact_near_autumn", 300f, 94f, false, 1, new Vector2(0.700f, 0.147f)),
-        new("village_autumn", 560f, 122f, true, 2, new Vector2(0.482f, 0.152f), true),     // 营房中弹起火
-        new("house_skeleton_near_autumn", 760f, 58f, false, 2, new Vector2(0.45f, 0.42f)),
-        new("house_posts_autumn", 880f, 36f, true, 0, new Vector2(0.50f, 0.50f)),
-
-        // —— 中后段：稀疏，但多是被打穿的残骸（轰炸带），不是完整村落
-        new("house_ruined_near_autumn", 2440f, 68f, true, 2, new Vector2(0.45f, 0.26f)),
-        new("house_intact_near_autumn", 2920f, 56f, false, 1, new Vector2(0.700f, 0.147f)),
-        new("house_burned_near_autumn", 3060f, 78f, true, 2, new Vector2(0.545f, 0.615f)),
-        new("house_posts_autumn", 3190f, 34f, false, 0, new Vector2(0.50f, 0.50f)),
-        new("house_skeleton_near_autumn", 4180f, 70f, true, 2, new Vector2(0.45f, 0.42f)),
-        new("village_autumn", 4620f, 92f, false, 2, new Vector2(0.482f, 0.152f), true),
+        new("village_autumn", -700f, 96f, false, 2, new Vector2(0.482f, 0.152f), true),    // 被轰的长营房 w182
+        new("house_posts_autumn", -60f, 36f, true, 1, new Vector2(0.50f, 0.50f)),          // 卫兵房 w67（屏幕间隔 29）
+        new("house_ruined_near_autumn", 430f, 64f, false, 2, new Vector2(0.45f, 0.26f)),   // w102（49）
+        new("house_intact_near_autumn", 1300f, 78f, true, 1, new Vector2(0.700f, 0.147f)), // w120（94，让开营盘 737-1223）
+        new("village_autumn", 2120f, 110f, true, 2, new Vector2(0.482f, 0.152f), true),    // 营房中弹起火 w209（32）
+        new("house_skeleton_near_autumn", 2880f, 58f, false, 2, new Vector2(0.45f, 0.42f)),// w96（30）
+        new("house_burned_near_autumn", 3450f, 72f, true, 2, new Vector2(0.545f, 0.615f)), // w119（79）
+        new("house_posts_autumn", 3980f, 38f, false, 0, new Vector2(0.50f, 0.50f)),        // w71（92；camX 4740 时落在据点-车站空隙中央，两侧留空）
     };
 
     /// <summary>Cached house textures for the distant village (loaded once, then kept).</summary>
@@ -1349,9 +1355,12 @@ public partial class N918Level : Node2D
 
         if (Input.IsActionJustPressed("interact"))
         {
+            // v4.08: 进屋优先于躲沙包——用户实测站在门口按 E 进屋搜索，
+            // 却因为沙包垛在旁边 100px 内被抢触发成「缩到沙袋后面」。
+            // 门是任务动线（搜索/发报），沙包只是战斗可选项，让位。
             if (nearPickup != null) LootPickup(nearPickup);
-            else if (coverIdx >= 0) EnterCover(coverIdx);
             else if (nearHouse != null) OpenHouse(nearHouse);
+            else if (coverIdx >= 0) EnterCover(coverIdx);
         }
     }
 
@@ -3581,7 +3590,9 @@ public partial class N918Level : Node2D
         {
             float l = LiutiaohuBreakX - 150f;
             float r = LiutiaohuBreakX + LiutiaohuBreakW + 150f;
-            float y = GroundY - 1f;
+            // v4.08: 铁轨后置到 GroundY-26 纵深层（见 DrawRailway），被炸翻的
+            // 路基跟着上去——炸的是铁轨，不是玩家脚下的前景地面。
+            float y = GroundY - 26f;
 
             // 翻起的路基：硬边平涂 + 3px 粗墨边
             InkStyle.PenStroke(this, new[]
@@ -3799,18 +3810,16 @@ public partial class N918Level : Node2D
         private void DrawRailway()
         {
             var skip = new HashSet<int>(_railSkipIdx);
-            float railY = GroundY - 1f;
-            // v3.72b：铁路进场点进一步后移到 3900，越过最后一栋民宅 h4@3800，
-            // 只从类车站的通信据点(comm@4250)附近进场，民宅门前不再有轨横穿；
-            // 柳条湖炸断口(4457)在开阔地收口，虏道工小屋/民居群都在铁轨之前。
-            const float StartX = 3900f;
-            // v4.07: 铁轨末端 4810→5000 —— 用户要求「把铁轨放在车站后面，
-            // 营造那边是开始点」。GroundArt(z=-10) 在房屋(z=-3/-6)之下，
-            // 轨尾伸进站房(4710..5320)脚下即被站体自然遮挡：可见的钢轨
-            // 一直铺到车站西墙根再没入建筑后方，读作「铁路从车站里出来」。
-            // v4.06 曾把末端收到 4810 防 overlap，当时是轨尾顶在站前空地、
-            // 与车站脱开；现在轨尾整体藏进站体后方，不再有裸露断头。
-            float endX = 5000f;
+            // v4.08: 铁轨整体后置——用户铁律「铁轨要放在火车站后面那画层，
+            // 看起来火车站那边才开始有铁轨；火车站前面不可能有铁轨」。
+            // railY 从地面线(GroundY-1)抬到 GroundY-26 的纵深画层（与远景排
+            // 房屋同一深度语言，GroundArt z=-10 本就画在所有房屋之下），
+            // 前景地面从此一条钢轨都没有；可见的轨只从据点(comm 尾 4438)
+            // 与车站(西墙 4710)之间的空隙露出，穿过站体背后一直伸到世界东缘，
+            // 读作「铁路从柳条湖站开始，往关东方向延伸」。
+            float railY = GroundY - 26f;
+            const float StartX = 4440f;
+            float endX = 5390f;
             float breakL = LiutiaohuBreakX;
             float breakR = LiutiaohuBreakX + LiutiaohuBreakW;
 
@@ -3920,65 +3929,53 @@ public partial class N918Level : Node2D
             var stone = new Color(0.84f, 0.81f, 0.73f, 0.96f);
             var wood = new Color(0.62f, 0.44f, 0.24f, 0.96f);
 
-            // 路基护坡：铁轨下方一道硬边斜切土带（不是雪坎）
-            for (float x = -200f; x < WorldW + 400f; x += 260f)
+            // v4.08: 路基护坡只在站后纵深段画——铁轨已整体后置（railY=GroundY-26，
+            // 4440..世界东缘），前景那条横穿全村的护坡土带随之删除；改画一道
+            // 与背景轨同深的窄路基条，落在据点/车站身后的空隙里。
+            DrawColoredPolygon(new[]
             {
-                DrawColoredPolygon(new[]
-                {
-                    new Vector2(x, GroundY + 42f), new Vector2(x + 260f, GroundY + 42f),
-                    new Vector2(x + 226f, GroundY + 66f), new Vector2(x + 34f, GroundY + 66f),
-                }, new Color(0.44f, 0.39f, 0.29f, 0.55f));
-                DrawLine(new Vector2(x, GroundY + 42f), new Vector2(x + 260f, GroundY + 42f),
-                    ink, 2.4f, false);
-            }
+                new Vector2(4400f, GroundY - 20f), new Vector2(WorldW + 100f, GroundY - 20f),
+                new Vector2(WorldW + 100f, GroundY - 6f), new Vector2(4400f, GroundY - 6f),
+            }, new Color(0.44f, 0.39f, 0.29f, 0.55f));
+            DrawLine(new Vector2(4400f, GroundY - 20f), new Vector2(WorldW + 100f, GroundY - 20f),
+                ink, 2.4f, false);
 
             // 南满铁路里程碑（v3.87）：矮方石柱，按真实形制 + 全局钢笔淡彩风格重绘为贴图资产。
-            // 取代原 3811-3825 的程序化白块（规整矩形 + 工整黑框 + 三条等距横线，读作打印表格）。
-            // 贴图本身已含风化斑驳、断续墨线轮廓与接地淡墨阴影，运行时只做 DrawTextureRect，零程序化几何。
+            // v4.08: 前景每 620px 一根的里程碑随前景铁轨一起删除——没有轨的地方
+            // 不该立里程标；只在站后纵深段东端（车站东缘外的空隙 5320..5400）留一根，
+            // 深度跟随 railY（底边落在 GroundY-26 的纵深地面线上）。
             _kilometerTex ??= GD.Load<Texture2D>("res://assets/art/props/railway_kilometer_post.png");
             if (_kilometerTex != null)
             {
-                for (float x = 520f; x < WorldW; x += 620f)
-                {
-                    // v4.06: 里程碑落在任何房屋占地内就跳过——之前 4860 那根正好插在
-                    // 站房(4790..5090)前的空地上，读成「孤零零一根白柱」
-                    bool insideHouse = false;
-                    foreach (var (hx, hw) in N918Level._houseRects)
-                        if (x > hx - 30f && x < hx + hw + 30f) { insideHouse = true; break; }
-                    if (insideHouse) continue;
-                    DrawTextureRect(_kilometerTex, new Rect2(x, GroundY + 12f, 24f, 46f), false);
-                }
+                DrawTextureRect(_kilometerTex, new Rect2(5352f, GroundY - 26f - 46f, 24f, 46f), false);
             }
             else
             {
-                // 贴图缺失兜底：保持原白块轮廓，避免整列标记消失
-                for (float x = 520f; x < WorldW; x += 620f)
-                    DrawRect(new Rect2(x, GroundY + 12f, 24f, 46f), stone);
+                // 贴图缺失兜底：保持原白块轮廓，避免标记消失
+                DrawRect(new Rect2(5352f, GroundY - 26f - 46f, 24f, 46f), stone);
             }
 
-            // 柳条湖爆破点地名木牌：立在断轨缺口旁，点出事件地点。
-            // v4.02：板身贴图重绘为同源钢笔淡彩水墨——毛笔手绘「柳条湖」+ 边角弹孔战损。
-            // 文字与战损已烘进贴图，删掉旧的程序化印刷字（ThemeDB.DrawString）与穿字弹孔/斜裂，
-            // 彻底消除「字被涂改」的怪相；贴图自带细墨框，不再叠程序化硬边黑框。
-            // v4.07b: 木牌贴到车站西墙旁 + 按现实比例缩小（用户：「牌子必须跟着
-            // 车站大小调整到符合现实」）。人高 PersonH=114.5 → 板 84×33（约 0.73 人宽，
-            // 922:364 比例不变），立柱 74 高。位置：bx=4664，板面 4622..4706——
-            // 东距站房西墙(4710) 4px、西距断口特写(4446-4618) 4px，与车站构成
-            // 「站名牌 + 站房」一组地标；牌在断口与站房之间，读作「柳条湖 · 站」。
-            float bx = 4664f;
-            var woodShade = new Color(0.42f, 0.28f, 0.15f, 0.96f);
-            // 立柱（加高到板顶以上，避免「板浮空」）
-            DrawLine(new Vector2(bx, GroundY + 2f), new Vector2(bx, GroundY - 74f), wood, 5f, false);
-            DrawLine(new Vector2(bx - 2f, GroundY + 1f), new Vector2(bx - 2f, GroundY - 72f), woodShade, 2f, false);
-            // v4.02：新贴图 922x364（约 2.53:1），v4.07 缩到现实比例 84×33。
-            var signRect = new Rect2(bx - 42f, GroundY - 74f, 84f, 33f);
-            _signWoodTex ??= GD.Load<Texture2D>("res://assets/art/props/liutiaohu_sign_wood.png");
-            if (_signWoodTex != null)
-                DrawTextureRect(_signWoodTex, signRect, false);
+            // 柳条湖站牌（v4.08）：用户拍板——牌子该是「火车站里表示这是什么站」
+            // 的那种站牌，不是地名木牌。换满铁式白底墨字站牌贴图（柳条湖 +
+            // 南满铁路小字，奶白瓷板罩染做旧 + 木立柱，柱已烘进贴图）。
+            // 位置：bx=4720，牌面 4645..4795——骑在车站西墙(4710)前，读作
+            // 「柳条湖站」立在站房门口；西边是站后纵深的断轨口，东边是站体。
+            // v4.07b 的旧地名木牌（liutiaohu_sign_wood.png）退役，文件保留。
+            float bx = 4720f;
+            _stationBoardTex ??= GD.Load<Texture2D>("res://assets/art/props/liutiaohu_station_board.png");
+            if (_stationBoardTex != null)
+            {
+                // 贴图 480x560（板 432x222 + 双柱），等比落成 150x175，柱脚接地 +2px
+                DrawTextureRect(_stationBoardTex, new Rect2(bx - 75f, GroundY + 2f - 175f, 150f, 175f), false);
+            }
             else
             {
-                DrawRect(signRect, new Color(0.72f, 0.54f, 0.32f, 0.98f)); // 贴图缺失兜底
-                DrawRect(signRect, ink, false, 3f);
+                // 贴图缺失兜底：双柱 + 奶白板 + 墨框，避免站牌凭空消失
+                DrawLine(new Vector2(bx - 48f, GroundY + 2f), new Vector2(bx - 48f, GroundY - 128f), wood, 7f, false);
+                DrawLine(new Vector2(bx + 48f, GroundY + 2f), new Vector2(bx + 48f, GroundY - 128f), wood, 7f, false);
+                var boardRect = new Rect2(bx - 75f, GroundY - 158f, 150f, 78f);
+                DrawRect(boardRect, new Color(0.95f, 0.92f, 0.84f, 0.98f));
+                DrawRect(boardRect, ink, false, 3f);
             }
         }
 
@@ -4083,7 +4080,14 @@ public partial class N918Level : Node2D
         /// view of the span and sat across the structure. A bridge mouth is a
         /// passage, not a place to stack cover.
         /// </summary>
-        internal static readonly float[] SandbagBaseX = { 980f, 2320f, 3640f, 4160f };
+        // v4.08: 基址重排——旧 980 落在 h1 占地内、3640 插进 h3 占地、
+        // 4160 顶着据点大门（用户：「沙包不应该挡在民宅的门口，按 E 进屋会
+        // 误触躲沙包」）。新基址逐一核过（含 ±24 抖动最坏情形）：
+        //   1600: h1 尾(1433)与 h2 头(2680)之间街巷，避开 1760 弹坑沿(1719)；
+        //   2200 / 2560: 同一条街巷里的第二、三道工事（相互间隔 ≥360，
+        //   2560 尾 2616 < h2 头 2680）；4560: comm 尾(4450)与车站西墙
+        //   (4698)之间的空隙——沙包群从「贴门」变成「街巷纵深防线」。
+        internal static readonly float[] SandbagBaseX = { 1600f, 2200f, 2560f, 4560f };
         internal static readonly float SandbagHalfWidth = 54f * 2.55f * 0.5f + 24f;
 
         /// <summary>v3.64: 由关卡注入的可进入房屋门口 X（沙包必须避让）。</summary>
@@ -4099,8 +4103,12 @@ public partial class N918Level : Node2D
         /// </summary>
         private float SafeSandbagX(float want)
         {
-            const float DoorClear = 96f;
-            const float MaxX = 4280f;
+            // v4.08: DoorClear 96→150——96px（≈0.84 人宽）的净距读起来还是
+            // 「沙包堵门口」；150px 让沙包垛真正让开门前的动线。
+            // MaxX 4280→4700：第 4 垛新基址 4560 在据点以东、车站以西的空隙里，
+            // 旧 MaxX 会把它硬拖回 4280（正好又贴回据点门）。
+            const float DoorClear = 150f;
+            const float MaxX = 4700f;
             float need = SandbagHalfWidth + DoorClear;
 
             // v3.64b: 注入数组可能是空快照（Godot 子节点 _Ready() 先于父节点，
@@ -4111,6 +4119,7 @@ public partial class N918Level : Node2D
             if (parentNode != null)
             {
                 var live = parentNode.GetChildren().OfType<EnterableHouse>()
+                                    .Where(h => h.Enterable)
                                     .Select(h => h.DoorX).ToArray();
                 if (live.Length > 0) doors = live;
             }
@@ -4398,11 +4407,37 @@ public partial class N918Level : Node2D
                     new Rect2(-20f, -20f, 40f, 40f), false);
                 DrawSetTransform(Vector2.Zero, 0, Vector2.One);
 
+                // v4.08: 纵深后排矮堆——同一贴图缩到 0.74、整体抬高 13px（更远）、
+                // 压暗偏灰，画在主墙之前被主墙半掩：沙包垛从「一堵平面墙」
+                // 变成「前后两道工事 + 前沿散袋」的三层纵深（用户：太 2D）。
+                DrawSetTransform(new Vector2(bx - s.W * 0.10f, GroundY - 13f),
+                    tilt * 0.7f * (flip ? -1f : 1f),
+                    new Vector2((flip ? -1f : 1f) * 0.74f * sc, 0.74f * sc));
+                DrawTextureRect(_sackTex, new Rect2(-s.W * 0.5f, -s.H, s.W, s.H), false,
+                    new Color(0.78f, 0.75f, 0.70f, 1f));
+                DrawSetTransform(Vector2.Zero, 0, Vector2.One);
+
                 // standing wall: per-stack tilt + horizontal shift + mirror
                 DrawSetTransform(new Vector2(bx, GroundY + 1f), tilt * (flip ? -1f : 1f),
                     new Vector2((flip ? -sc : sc), sc));
                 DrawTextureRect(_sackTex, new Rect2(-s.W * 0.5f, -s.H, s.W, s.H), false);
                 DrawSetTransform(Vector2.Zero, 0, Vector2.One);
+
+                // v4.08: 前沿散袋——主墙脚前（GroundY+6，画在更靠观众的一层）散落
+                // 2~3 只独立沙袋，与 v3.55 wreck 同一笔语言（土色 + 墨描边）。
+                var sackLoose = new Color(0.60f, 0.53f, 0.40f);
+                var bagInk = new Color(0.2f, 0.17f, 0.12f, 0.8f);
+                int loose = vrng.RandiRange(2, 3);
+                for (int k = 0; k < loose; k++)
+                {
+                    float lx2 = bx + vrng.RandfRange(-s.W * 0.72f, s.W * 0.72f);
+                    float lw = vrng.RandfRange(15f, 23f);
+                    float lh = lw * 0.62f;
+                    DrawSetTransform(new Vector2(lx2, GroundY + 6f + lh), vrng.RandfRange(-0.08f, 0.08f), Vector2.One);
+                    DrawRect(new Rect2(-lw * 0.5f, -lh, lw, lh), sackLoose);
+                    DrawRect(new Rect2(-lw * 0.5f, -lh, lw, lh), bagInk, false, 1.2f);
+                    DrawSetTransform(Vector2.Zero, 0, Vector2.One);
+                }
 
                 // lopsided snow cap: 2~4 blobs, random along the crown
                 int caps = vrng.RandiRange(2, 4);

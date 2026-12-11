@@ -1410,9 +1410,11 @@ public partial class JiangqiaoLevel : Node2D
 
         if (Input.IsActionJustPressed("interact"))
         {
+            // v4.08: 进屋优先于躲沙包（与 N918Level 同步修）——门口按 E
+            // 进屋搜索不应被旁边沙包垛抢触发成「缩到沙袋后面」。
             if (nearPickup != null) LootPickup(nearPickup);
-            else if (coverIdx >= 0) EnterCover(coverIdx);
             else if (nearHouse != null) OpenHouse(nearHouse);
+            else if (coverIdx >= 0) EnterCover(coverIdx);
         }
     }
 
