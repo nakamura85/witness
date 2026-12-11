@@ -256,6 +256,15 @@ public partial class N918Level : Node2D
     /// <summary>v2.8: verification switch, hides the chimney smoke so the
     /// shake check can measure the backdrop on its own.</summary>
     public bool DebugNoSmoke;
+
+    /// <summary>v3.43: 自动化截图用——玩家免疫伤害，避免截图停留期间被敌人打出"你中弹了"提示/掉血。</summary>
+    public bool DebugNoDamage
+    {
+        get => _debugNoDamage;
+        set { _debugNoDamage = value; if (_player != null) _player.Invulnerable = value; }
+    }
+    private bool _debugNoDamage;
+
     private float _lastDryToast = -99f;
 
     public N918Level(Main main) { _main = main; }
@@ -359,6 +368,10 @@ public partial class N918Level : Node2D
         ["house_intact_near_autumn"] = 495f,
         ["house_ruined_near_autumn"] = 460f,
         ["house_posts_autumn"] = 12f,
+        // v3.43: radio_station 原图底部有 16.3% 透明留白（其它房子仅 0.4%），
+        // 绘制时被算进高度导致建筑悬空。已紧裁到内容边界(1022x1194，底部留白 2px)，
+        // 屋檐行按行扫描实测 y≈730（屋顶最宽990px转墙宽875px处）。
+        ["radio_station"] = 730f,
     };
 
     /// <summary>
@@ -943,7 +956,7 @@ public partial class N918Level : Node2D
     {        _playerShadow = new GroundShadow();
         _game.AddChild(_playerShadow);
 
-        _player = new FieldPlayer { Position = new Vector2(230, GroundY - 2) };
+        _player = new FieldPlayer { Position = new Vector2(230, GroundY - 2), Invulnerable = _debugNoDamage };
         // v3.19: 1.22 was the old scale. The soldier now reads 94px against
         // a 108px before, which puts the eave of a village house - measured
         // at 1.25x its old size - at 1.49 soldier heights instead of 1.03.
@@ -1774,8 +1787,12 @@ public partial class N918Level : Node2D
     /// 北大营围墙附近的不抵抗令悲剧抉择（仅触发一次）。遵令 / 违令 写入 N918Resist，
     /// 影响结算双结局。复用 _noteOpen 锁定玩家移动；对话框自身以 CanvasLayer 捕获鼠标点击。
     /// </summary>
+    /// <summary>v3.43: 截图脚本专用——跳过不抵抗令抉择弹窗，避免遮住据点验收画面。正常游戏为 false。</summary>
+    public bool DebugNoResistChoice;
+
     private void TryResistChoice()
     {
+        if (DebugNoResistChoice) return;
         if (_ended || _noteOpen || _houseUi != null) return;
         if (GameState.I.S.N918Resist != 0) return;     // 已抉择（含「抉择中」哨兵 -1）
         if (PlayerX < 1900f) return;                    // 抵达北大营才触发
@@ -3236,28 +3253,18 @@ public partial class N918Level : Node2D
             DrawPolyline(surface.Select(p => p + new Vector2(0, 8)).ToArray(),
                 new Color(0.58f, 0.54f, 0.38f, 0.26f), 5f, true);
 
-            // 冰面裂缝与车辙
-            for (int i = 0; i < 26; i++)
-            {
-                float x = 60 + i * 190;
-                float y = GroundY + 26 + (i % 3) * 12;
-                DrawLine(new Vector2(x, y), new Vector2(x + 70, y + 8), new Color(0.72f, 0.78f, 0.82f, 0.35f), 1.4f, true);
-            }
+            // v3.43: 冰面裂缝/车辙随江桥+冰河一起移除（九一八为陆地场景）
+            // for (int i = 0; i < 26; i++) { ... }
 
-            DrawRiverIce();
-                // v3.25: the span is laid down BEFORE the track now. It used to
-                // be painted over the rails, which cut the line dead in front
-                // of the bridge - the user called it "the bridge and the rails
-                // do not connect, a texture just stuck on top with nothing
-                // linking them". With the bridge down first the railway can
-                // run onto the deck and stop where the span is blown apart.
-                DrawBridge();
-                // the snow band that swallows the foot of the piers. Every
-                // tree and every house in this level already gets one, and
-                // the bridge without it is the one object standing in the
-                // scene with a hard cut at its base - that is the "pasted
-                // on" the player kept seeing.
-                DrawRailway();
+            // v3.43: 九一八是柳条湖铁路爆破现场（1931.9.18），史实地处沈阳近郊
+            // 陆地，并无嫩江江桥。N918Level 是江桥关卡的兄弟版，把江桥 + 冰河整套
+            // 继承过来，导致通信据点(x=4620)正好压在桥跨度(4457-4902)上——房子
+            // 架在钢桁架上、脱离地面、与桥重叠。按 docs/N918_ART_SPEC.md「bridge
+            // 不进主场景」的决定，停掉桥与冰河，铁轨改为陆地铁路并在爆破点用
+            // rail_blast.png 图生图贴图表现。代码保留备查，不删除。
+            // DrawRiverIce();
+            // DrawBridge();
+            DrawRailway();
             DrawSupplyCart();
 
             DrawCraters();
@@ -3352,14 +3359,34 @@ public partial class N918Level : Node2D
         /// Deterministic per crater index, stable between frames.
         /// Drawn after the crater textures so the twisted steel stays visible.
         /// </summary>
+        private Texture2D _railBlastTex;
+
         private void DrawRailBlastDamage()
         {
             float railY = GroundY - 1f;
+            // v3.43: 柳条湖爆破点用图生图贴图 rail_blast.png（同款手绘漫画风）表现
+            // "被炸翻起的铁轨"——侧视钢轨从两侧延伸、中段扭曲卷起断裂、枕木崩飞、
+            // 焦黑弹坑。贴在铁轨线上的主弹坑(x=2540)处，作为视觉焦点，取代原来
+            // 纯程序化的细线扭曲。无雪、初秋土黄，与全关 InkStyle 同色。
+            _railBlastTex ??= GD.Load<Texture2D>("res://assets/art/props/rail_blast.png");
             for (int i = 0; i < _craterX.Length; i++)
             {
                 float cx = _craterX[i];
                 if (cx <= 2420f || cx >= WorldW - 24f) continue;
                 float r = _craterR[i] * 0.82f;
+
+                // v3.43: 在开阔的东段弹坑(x≈3780)贴大图——西段 i==2(x≈2540)紧挨
+                // 民居 h2 会被房子挡住，东段无遮拦，被炸铁轨能完整醒目地展示；
+                // 其余弹坑保留程序化焦痕。
+                if (_railBlastTex != null && i == 3)
+                {
+                    var bsz = _railBlastTex.GetSize();
+                    float bw = 360f;                            // v3.43: 宽幅侧视，明显覆盖断口两侧
+                    float bh = bw * bsz.Y / bsz.X;
+                    // 底边压在地面线上方一点，让崩飞的枕木/泥土压在地表而不是浮空
+                    DrawTextureRect(_railBlastTex,
+                        new Rect2(cx - bw * 0.5f, GroundY + 10f - bh, bw, bh), false);
+                }
 
                 var rng = new RandomNumberGenerator();
                 rng.Seed = (ulong)(i * 7919 + 13);
@@ -3518,8 +3545,11 @@ public partial class N918Level : Node2D
             // was painted over the end of it, so the track stopped in
             // mid snow and the bridge stood next to it like a separate
             // picture - no joint, no rails running onto the deck.
-            float fieldEnd = BridgeDeckX;
-            float trackEnd = BridgeWreckX;
+            // v3.43: 江桥移除后，铁路是一条普通的陆地铁路：从 x=2380 一路铺到
+            // 关卡东端 WorldW-60，不再有"上桥钢板段"。中间的爆破缺口由 crater
+            // 与 rail_blast.png 贴图表现，铁轨在缺口处断开即可。
+            float fieldEnd = WorldW - 60f;
+            float trackEnd = fieldEnd;
 
             // a crater sitting on the rail line means the shelling broke the
             // track - skip sleepers and leave a gap in the rails there, so the
@@ -3603,6 +3633,10 @@ public partial class N918Level : Node2D
             //
             // The plate's top edge IS the rail line, so the two sit exactly
             // on each other and the joint with the field track is seamless.
+            // v3.43: 江桥移除后 trackEnd==fieldEnd，桥面钢板段整体跳过（保留
+            // 代码备查）。有桥时 trackEnd-fieldEnd=445>40 才绘制。
+            if (trackEnd > fieldEnd + 40f)
+            {
             const float plateH = 13f;
             var plate = new[]
             {
@@ -3666,6 +3700,7 @@ public partial class N918Level : Node2D
                         new Vector2(x + 20, r.Position.Y + 1.2f),
                         new Color(0.93f, 0.95f, 0.95f, 0.8f), 2.0f, true);
             }
+            } // v3.43: end of bridge-only deck plate + span sleepers guard
 
             // two parallel rails: broken at the craters, drawn as short intact
             // segments with steel sheen. snow caps sit on top in short patches.

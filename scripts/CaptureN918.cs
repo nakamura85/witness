@@ -28,6 +28,8 @@ public partial class CaptureN918 : Node
         AddChild(_sub);
         _lvl = new N918Level(new Main());
         _lvl.DebugClock = 11.0f;   // 初秋暖色白昼
+        _lvl.DebugNoResistChoice = true;   // v3.43: 跳过不抵抗令弹窗，据点验收画面不被遮挡
+        _lvl.DebugNoDamage = true;         // v3.43: 截图期间玩家不掉血，避免"你中弹了"提示污染验收画面
         _sub.AddChild(_lvl);
         _started = true;
         _t = 0f;
@@ -66,11 +68,17 @@ public partial class CaptureN918 : Node
             GD.Print("CAPTURE_N918 stage2 -> intro dismissed");
             _stage = 3;
         }
-        // 3: 柳条湖起点（x≈230）初秋场景
+        // 3: v3.43 柳条湖爆破点（x≈2540）——图生图被炸铁轨 rail_blast.png 的验收机位
         else if (_stage == 3 && _t > 2.9f)
         {
-            GD.Print("CAPTURE_N918 stage3 -> shot liutiaohu scene");
-            SaveShot("n918_02_scene.png");
+            GD.Print("CAPTURE_N918 stage3 -> shot liutiaohu blast site");
+            FreezeAt(3780f);          // 东段开阔爆破点正上方，被炸铁轨贴图完整居中不被民居遮挡
+            _frozeAt = _t;
+            _stage = 30;
+        }
+        else if (_stage == 30 && _t > _frozeAt + 2.5f)
+        {
+            SaveShot("n918_02_scene.png");   // 覆盖：柳条湖爆破点场景
             FreezeAt(2080f);          // 北大营外民居（h2）
             _frozeAt = _t;
             _stage = 4;

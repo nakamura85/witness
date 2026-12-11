@@ -19,6 +19,8 @@ public partial class FieldPlayer : CharacterBody2D
     public const int HpMax = 5;
     public int Hp = HpMax;
     public bool ControlLocked;
+    /// <summary>自动化截图用：为 true 时免疫一切伤害，避免验收画面被"你中弹了"提示污染。</summary>
+    public bool Invulnerable;
 
     // ammo economy: belt rounds run out, loot rifles from the dead to keep fighting
     public const int AmmoCap = 15;
@@ -212,7 +214,7 @@ public partial class FieldPlayer : CharacterBody2D
 
     public void TakeHit(float fromX)
     {
-        if (_invuln > 0f || Hp <= 0) return;
+        if (Invulnerable || _invuln > 0f || Hp <= 0) return;
         _invuln = 1.15f;
         Hp--;
         Figure.HurtFlash = 1f;
