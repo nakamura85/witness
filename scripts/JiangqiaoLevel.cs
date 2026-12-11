@@ -220,6 +220,7 @@ public partial class JiangqiaoLevel : Node2D
 
     private float _shake;
     private float _flashA;
+    private float _flashTarget;   // v4.07: 白罩目标值——起振走包络，不再一帧顶到峰值
     private float _blackA;
     private float _blackTarget;
     private float _record;
@@ -1225,7 +1226,15 @@ public partial class JiangqiaoLevel : Node2D
         _playerShadow.Air = Mathf.Max(0f, (GroundY - 2f) - _player.GlobalPosition.Y);
         _playerShadow.QueueRedraw();
 
-        _flashA = Mathf.Max(0f, _flashA - f * 1.6f);
+        // v4.07: 白罩包络化——旧版换幕/中弹时 _flashA 一帧抬到峰值（0→0.72），
+        // 读成「闪一下」。现在快起振（≈0.1s）+ 慢衰减，过渡平滑不再是硬切。
+        if (_flashTarget > 0f)
+        {
+            _flashA = Mathf.MoveToward(_flashA, _flashTarget, f * 4.5f);
+            if (_flashA >= _flashTarget) _flashTarget = 0f;
+        }
+        else
+            _flashA = Mathf.Max(0f, _flashA - f * 1.4f);
         _flash.Color = new Color(1f, 0.96f, 0.88f, _flashA);
         _blackA = Mathf.MoveToward(_blackA, _blackTarget, f * 2.2f);
         _blackout.Color = new Color(0, 0, 0, _blackA);
@@ -1787,7 +1796,9 @@ public partial class JiangqiaoLevel : Node2D
         _act = next;
         ActiveMountain = Acts[next].Mountain;
         foreach (var l in _layers) l.QueueRedraw();     // 远山层立刻重绘新贴图
-        _flashA = 0.72f;                                 // 白闪过场（雪地大雪盲感）
+        // v4.07: 换幕白闪 0.72 → 包络起振的 0.5——旧版一帧 0→0.72 读成闪屏；
+        // 现在 ≈0.1s 平滑升至峰值再慢衰减，仍保留「大雪盲感」但不再刺眼。
+        _flashTarget = 0.5f;
         _hud.Toast(Acts[next].Toast);
         // 短暂锁，防止同一帧连续触发；0.6s 后解锁
         GetTree().CreateTimer(0.6f).Timeout += () => _actSwitching = false;
@@ -2013,7 +2024,7 @@ public partial class JiangqiaoLevel : Node2D
         // v3.51: was 0.5 + full-screen flash 0.30 - read as a render fault.
         // 0.32 / 0.15 keeps the hurt feedback but below the glitch line.
         Shake(0.32f);
-        _flashA = Mathf.Max(_flashA, 0.15f);
+        _flashTarget = Mathf.Max(_flashTarget, 0.15f);   // v4.07: 包络起振
         _hud.Toast("你中弹了——蹲下能减少暴露");
         // v3.61: 中弹瞬间先喷一小蓬血，之后由 Bled 信号持续滴
         for (int i = 0; i < 5; i++)

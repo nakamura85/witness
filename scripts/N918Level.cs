@@ -130,7 +130,7 @@ public partial class N918Level : Node2D
 {
     private readonly Main _main;
 
-    public const float WorldW = 5200f;
+    public const float WorldW = 5400f;
     // walk line sits INSIDE the open ground, not on its top edge:
     // boots, corpses and walls all sink into the autumn field (v2.5)
     public const float GroundY = 655f;
@@ -225,6 +225,7 @@ public partial class N918Level : Node2D
 
     private float _shake;
     private float _flashA;
+    private float _flashTarget;   // v4.07: 白罩目标值——起振走包络，不再一帧顶到峰值
     private float _blackA;
     private float _blackTarget;
     private float _record;
@@ -379,15 +380,21 @@ public partial class N918Level : Node2D
         // 通信据点（无线电发信机）：铁路在其后由房屋遮挡，读成「村后铁轨」而非「屋前铁轨」
         // v3.67：通信据点落在断轨爆破点之前的旱地上；九一八现场无桥面无桥台，
         // 不再引用江桥的坐标说明。它是通关关键机位，只给 ±18 微错落。
-        AddHouse("comm", 4250f + hr.RandfRange(-18f, 18f), "radio_station",
-            HouseWidthForWall("radio_station", WallH), true, 0f);
-        // v4.05: 南满铁路火车站——宽度 236→300：用户反馈 236 相比沿线民居像「迷你小屋」，
-        // 300 才与完整民居/通信据点同一体量。车站仍在铁轨东端尽头，铁轨末端收到站前
-        // 西缘石基(4790)——铁轨末端 4810 伸进石基下方 20px，「铁路从车站开始」自然收头。
-        // 注意 EnterableHouse 是【左锚定】绘制（Rect2 从节点 x 向右铺 _w 宽），
-        // 所以 4790 是车站西墙：之前 4956 会让西墙到铁轨末端之间裸出 146px 空地，
-        // 里程碑 4860 孤零零插在空地上——正是用户指出的「车站跟铁轨距离太远」。
-        AddHouse("station", 4790f, "train_station", 300f, false, 0f);
+        // v4.07b: 通信据点西移 4250→4120、宽度收 361→300——给「大车站 + 贴墙木牌」
+        // 腾出动线。HouseWidthForWall("radio_station") 实算 361×453，是全场第二大的房子，
+        // 卡在断口(4532)与车站之间把站前挤死；300×377 仍是像样的两层据点，
+        // 且明确小于车站（层级：车站 > 据点 > 民居不成立时车站层级错误）。
+        // 沙包垛 4160 正好落在据点门前，成为据点前的防御工事（与旧布局意图一致）。
+        // 断口(4532)仍在据点东侧，通信兵沿铁路走过去发报的动线不变。
+        AddHouse("comm", 4120f + hr.RandfRange(-18f, 18f), "radio_station", 300f, true, 0f);
+        // v4.07b: 南满铁路火车站——用户铁律「车站必须比民房大一点」。
+        // 完整民居 house_intact_near 按 HouseWidthForWall 实算 556×362（PersonH=114.5），
+        // 旧 300/400 宽的车站都太小。车站西墙 4710、宽 610 → 610×406，东缘 5320
+        // 收在世界宽（v4.07b 起 5400）之内，全场最大建筑，恢复「站房 > 民居」真实比例。
+        // 注意 EnterableHouse 是【左锚定】绘制（Rect2 从节点 x 向右铺 _w 宽）。
+        // v4.07a 曾加宽到 400 但被西侧据点(361 宽)与断口贴图挤住没法放大；
+        // 本轮据点西移后车站一次到位。
+        AddHouse("station", 4710f, "train_station", 610f, false, 0f);
     }
 
     /// <summary>
@@ -660,9 +667,10 @@ public partial class N918Level : Node2D
         if (tex == null) return;
         var sz = tex.GetSize();
         // v4.03: 新图是纯断口特写（两断头+焦土，420x410），只铺进缺口 4457-4607。
-        // bw 从 280 收到 190：旧图太宽、左缘伸到 4340 压住缺口西侧完好铁轨（overlap 根因）。
+        // v4.07b: bw 190→172（4446-4618）——木牌缩小后贴到车站西墙旁（4622-4706），
+        // 给牌留出东侧动线；172 仍完整覆盖缺口并保留羽化余量。
         // 断口特写含完整铁轨纵向厚度，等比缩放会过高突出，故独立压高到 ~104px 贴地。
-        float bw = 190f;
+        float bw = 172f;
         float bh = 104f;
         float cx = 4532f;                                   // 缺口 4457-4607 正中，不再偏西 4480
         var prop = new Sprite2D
@@ -1212,7 +1220,15 @@ public partial class N918Level : Node2D
         _playerShadow.Air = Mathf.Max(0f, (GroundY - 2f) - _player.GlobalPosition.Y);
         _playerShadow.QueueRedraw();
 
-        _flashA = Mathf.Max(0f, _flashA - f * 1.6f);
+        // v4.07: 白罩包络化——旧版 _flashA 直接抬到峰值（一帧 0→0.15/0.72），
+        // 读成「闪一下」。现在快起振（≈0.1s）+ 慢衰减，同样有反馈但不再是硬切。
+        if (_flashTarget > 0f)
+        {
+            _flashA = Mathf.MoveToward(_flashA, _flashTarget, f * 4.5f);
+            if (_flashA >= _flashTarget) _flashTarget = 0f;
+        }
+        else
+            _flashA = Mathf.Max(0f, _flashA - f * 1.4f);
         _flash.Color = new Color(1f, 0.96f, 0.88f, _flashA);
         _blackA = Mathf.MoveToward(_blackA, _blackTarget, f * 2.2f);
         _blackout.Color = new Color(0, 0, 0, _blackA);
@@ -1951,7 +1967,7 @@ public partial class N918Level : Node2D
         // v3.51: was 0.5 + full-screen flash 0.30 - read as a render fault.
         // 0.32 / 0.15 keeps the hurt feedback but below the glitch line.
         Shake(0.32f);
-        _flashA = Mathf.Max(_flashA, 0.15f);
+        _flashTarget = Mathf.Max(_flashTarget, 0.15f);   // v4.07: 包络起振
         _hud.Toast("你中弹了——蹲下能减少暴露");
     }
 
@@ -3290,6 +3306,8 @@ public partial class N918Level : Node2D
 
         public override void _Ready()
         {
+            // v4.07: 地面铺水墨淡彩贴图需要四向重复采样
+            TextureRepeat = CanvasItem.TextureRepeatEnum.Enabled;
             var rng = new RandomNumberGenerator();
             rng.Randomize();
 
@@ -3355,6 +3373,8 @@ public partial class N918Level : Node2D
 
         }
 
+        private Texture2D _groundWashTex;   // v4.07: 旱地钢笔淡彩可平铺贴图
+
         public override void _Draw()
         {
             // —— 雪地本体 ——
@@ -3365,6 +3385,16 @@ public partial class N918Level : Node2D
             ground.Add(new Vector2(WorldW + 600, 900));
             ground.Add(new Vector2(-400, 900));
             DrawColoredPolygon(ground.ToArray(), new Color(0.66f, 0.59f, 0.40f));
+            // v4.07: 地面禁纯色平涂（用户：「地面必须按整体游戏风格生成」）——
+            // 整片旱地叠一层可平铺的水墨淡彩贴图：多尺度罩染不均 + 横向干笔
+            // 擦痕 + 碎石墨点 + 枯草笔触，四向无缝（tools/bridge_restyle/
+            // make_ground_wash.py 生成，底色即原地面色）。0.94 透明度保留
+            // 底色微透，读作水彩纸面而不是贴图重复。
+            _groundWashTex ??= GD.Load<Texture2D>("res://assets/art/props/ground_wash.png");
+            if (_groundWashTex != null)
+                DrawTextureRect(_groundWashTex,
+                    new Rect2(-400f, GroundY - 6f, WorldW + 1000f, 900f - GroundY + 6f),
+                    true, new Color(1f, 1f, 1f, 0.94f));
             // v2.9: the old edge highlight was near-white at 0.9 alpha, so a
             // crisp white line ran the full width of the level straight behind
             // every character. Soften it into the snow fill: same line, but a
@@ -3774,10 +3804,13 @@ public partial class N918Level : Node2D
             // 只从类车站的通信据点(comm@4250)附近进场，民宅门前不再有轨横穿；
             // 柳条湖炸断口(4457)在开阔地收口，虏道工小屋/民居群都在铁轨之前。
             const float StartX = 3900f;
-            // v4.05: 车站加宽到 300 → 西缘 4806。铁轨末端收到站前西缘石基前(4810)，
-            // 解决用户反馈的「铁轨从车站石基下穿过 overlap」。末端在站前自然收口，
-            // 用 MangaPropArt.TornRailEnd 给一个断头过渡，不再有平切硬边。
-            float endX = 4810f;
+            // v4.07: 铁轨末端 4810→5000 —— 用户要求「把铁轨放在车站后面，
+            // 营造那边是开始点」。GroundArt(z=-10) 在房屋(z=-3/-6)之下，
+            // 轨尾伸进站房(4710..5320)脚下即被站体自然遮挡：可见的钢轨
+            // 一直铺到车站西墙根再没入建筑后方，读作「铁路从车站里出来」。
+            // v4.06 曾把末端收到 4810 防 overlap，当时是轨尾顶在站前空地、
+            // 与车站脱开；现在轨尾整体藏进站体后方，不再有裸露断头。
+            float endX = 5000f;
             float breakL = LiutiaohuBreakX;
             float breakR = LiutiaohuBreakX + LiutiaohuBreakW;
 
@@ -3927,16 +3960,18 @@ public partial class N918Level : Node2D
             // v4.02：板身贴图重绘为同源钢笔淡彩水墨——毛笔手绘「柳条湖」+ 边角弹孔战损。
             // 文字与战损已烘进贴图，删掉旧的程序化印刷字（ThemeDB.DrawString）与穿字弹孔/斜裂，
             // 彻底消除「字被涂改」的怪相；贴图自带细墨框，不再叠程序化硬边黑框。
-            // v4.06: 木牌挪到车站旁边（用户要求「牌子应该也在车站那边」）——
-            // 站房西墙 4790，木牌立柱 4700、板面 4634-4766：西距断口(4607) 27px，
-            // 东距站房西墙 24px，立在铁轨进站的站前位置，与车站构成一组地标。
-            float bx = 4700f;
+            // v4.07b: 木牌贴到车站西墙旁 + 按现实比例缩小（用户：「牌子必须跟着
+            // 车站大小调整到符合现实」）。人高 PersonH=114.5 → 板 84×33（约 0.73 人宽，
+            // 922:364 比例不变），立柱 74 高。位置：bx=4664，板面 4622..4706——
+            // 东距站房西墙(4710) 4px、西距断口特写(4446-4618) 4px，与车站构成
+            // 「站名牌 + 站房」一组地标；牌在断口与站房之间，读作「柳条湖 · 站」。
+            float bx = 4664f;
             var woodShade = new Color(0.42f, 0.28f, 0.15f, 0.96f);
             // 立柱（加高到板顶以上，避免「板浮空」）
-            DrawLine(new Vector2(bx, GroundY + 2f), new Vector2(bx, GroundY - 96f), wood, 6f, false);
-            DrawLine(new Vector2(bx - 2f, GroundY + 1f), new Vector2(bx - 2f, GroundY - 94f), woodShade, 2f, false);
-            // v4.02：新贴图 922x364（约 2.53:1），按原视觉宽度铺满，高度随比例微调。
-            var signRect = new Rect2(bx - 70f, GroundY - 100f, 140f, 55f);
+            DrawLine(new Vector2(bx, GroundY + 2f), new Vector2(bx, GroundY - 74f), wood, 5f, false);
+            DrawLine(new Vector2(bx - 2f, GroundY + 1f), new Vector2(bx - 2f, GroundY - 72f), woodShade, 2f, false);
+            // v4.02：新贴图 922x364（约 2.53:1），v4.07 缩到现实比例 84×33。
+            var signRect = new Rect2(bx - 42f, GroundY - 74f, 84f, 33f);
             _signWoodTex ??= GD.Load<Texture2D>("res://assets/art/props/liutiaohu_sign_wood.png");
             if (_signWoodTex != null)
                 DrawTextureRect(_signWoodTex, signRect, false);

@@ -73,6 +73,10 @@ public partial class IntroOverlay : CanvasLayer
         _onDone = onDone;
         _t = 0f;
         _armed = false;
+        _dismissing = false;
+        _fadeA = 0.94f;                                  // v4.07: 复位淡出残留
+        var full = new Color(1, 1, 1, 1);
+        _date.Modulate = full; _text.Modulate = full; _note.Modulate = full; _hint.Modulate = full;
         Visible = true;
     }
 
@@ -80,10 +84,17 @@ public partial class IntroOverlay : CanvasLayer
     {
         if (!Visible) return;
         // v3.91：幕间黑屏淡出，而非瞬间消失——消除「回车一闪」（暗→亮硬切读成闪屏）。
+        // v4.07：文字同步淡出——之前只淡 _bg 底色，labels 保持全不透明直到整层
+        // Visible=false，末尾那一下「字突然消失」也是一次小闪。
         if (_dismissing)
         {
             _fadeA = Mathf.Max(0f, _fadeA - (float)delta * 3.4f); // ≈0.28s 淡出
             _bg.Color = new Color(0.055f, 0.05f, 0.045f, _fadeA);
+            var la = Mathf.Clamp(_fadeA / 0.94f, 0f, 1f);
+            _date.Modulate = new Color(1, 1, 1, la);
+            _text.Modulate = new Color(1, 1, 1, la);
+            _note.Modulate = new Color(1, 1, 1, la);
+            _hint.Modulate = new Color(1, 1, 1, la);
             if (_fadeA <= 0.004f)
             {
                 Visible = false;

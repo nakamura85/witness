@@ -18,6 +18,9 @@ public partial class PrologueSceneOverlay : CanvasLayer
     private int _idx = -1;
     private float _t;
     private bool _armed;
+    private bool _dismissing;               // v4.07: 结束改为整体淡出，不再一帧硬切
+    private ColorRect _bg;
+    private float _fadeA = 1f;
 
     public PrologueSceneOverlay(string artPath, string dateKey, string[] lineKeys, Action onDone)
     {
@@ -35,6 +38,7 @@ public partial class PrologueSceneOverlay : CanvasLayer
         var bg = new ColorRect { Color = new Color(0.055f, 0.05f, 0.045f) };
         bg.SetAnchorsPreset(Control.LayoutPreset.FullRect);
         AddChild(bg);
+        _bg = bg;
 
         var center = new CenterContainer();
         center.SetAnchorsPreset(Control.LayoutPreset.FullRect);
@@ -83,6 +87,21 @@ public partial class PrologueSceneOverlay : CanvasLayer
 
     public override void _Process(double delta)
     {
+        // v4.07: 收尾整体淡出（≈0.28s）——之前最后一行推进时整层 QueueFree
+        // 一帧硬切，正是用户「按 Enter/Space 会闪一下」的来源之一。
+        if (_dismissing)
+        {
+            _fadeA = Mathf.Max(0f, _fadeA - (float)delta * 3.4f);
+            var la = Mathf.Clamp(_fadeA, 0f, 1f);
+            foreach (var c in GetChildren())          // CanvasLayer 无 Modulate，逐子节点淡
+                if (c is CanvasItem ci) ci.Modulate = new Color(1, 1, 1, la);
+            if (_fadeA <= 0.004f)
+            {
+                _onDone?.Invoke();
+                QueueFree();
+            }
+            return;
+        }
         _t += (float)delta;
         if (!_armed && _t > 0.45f) _armed = true;
         if (_armed && Input.IsActionJustPressed("advance")) Advance();
@@ -94,8 +113,7 @@ public partial class PrologueSceneOverlay : CanvasLayer
         _idx++;
         if (_idx >= _lineKeys.Length)
         {
-            _onDone?.Invoke();
-            QueueFree();
+            _dismissing = true;
             return;
         }
         _text.Text = Loc.I.T(_lineKeys[_idx]);
