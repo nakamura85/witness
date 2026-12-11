@@ -410,9 +410,9 @@ public partial class N918Level : Node2D
         // 通信据点 radio_station.png (1024x1285)：天线尖在 ~22%，屋顶在 ~45-62%，
         // 墙体恒定宽段从 ~60%(y≈771) 起、沙袋基底到 98%；eave 取屋顶转墙体的位置
         ["radio_station"] = 770f,
-        // v4.01: 南满铁路火车站 train_station.png (1536x1024)：站台檐口约 y≈470，
-        // 墙体从檐口落到地面基底。登记后 HouseWidthForWall 按比例算宽，建筑贴地不悬空。
-        ["train_station"] = 470f,
+        // v4.02: 南满铁路火车站 train_station.png 裁后 1318x871：屋檐最宽在 y≈360-400、
+        // 墙体从 y≈420 起恒定宽，取 eave=420。登记后 HouseWidthForWall 按比例算宽，贴地不悬空。
+        ["train_station"] = 420f,
     };
 
     /// <summary>
@@ -643,10 +643,12 @@ public partial class N918Level : Node2D
     }
 
     /// <summary>
-    /// v4.01: 柳条湖被炸铁轨——同源钢笔淡彩水墨生成贴图 rail_blast_wash.png。
-    /// 做成独立节点并给 ZIndex=1：盖住据点房子(z=-3)与地面(z=-10)的遮挡，
-    /// 但仍在士兵(z=2/3)与沙袋(z=5)之下——残骸铺在地上、人站在铁轨旁，物理层级正确。
-    /// 以断轨口为中心贴地，宽约 340px（覆盖 150px 缺口并向两侧过渡衔接平铺铁轨）。
+    /// v4.02: 柳条湖被炸铁轨——同源钢笔淡彩水墨侧视生成贴图 rail_blast_wash.png。
+    /// 重做掉 v4.01 的俯视弹坑 + 白雾边 + 圆管钢轨：改为横版侧视的扁钢轨断头 +
+    /// 道砟 + 焦土，与两侧平铺铁轨同一视角。纸背景已连通域抠成透明，无白边残留。
+    /// 独立节点 ZIndex=1：盖住据点房子(z=-3)与地面(z=-10)，
+    /// 但仍在士兵(z=2/3)与沙袋(z=5)之下——残骸铺在地上、人站在铁轨旁，层级正确。
+    /// 以断轨口为中心贴地，构图与旧版一致（两截断轨 + 中间断口），位置参数不变。
     /// </summary>
     private void AddRailBlastProp()
     {
@@ -664,7 +666,7 @@ public partial class N918Level : Node2D
             ZIndex = 1,
             Position = new Vector2(cx - bw * 0.5f, GroundY + 10f - bh),
             Scale = new Vector2(bw / sz.X, bh / sz.Y),
-            Modulate = new Color(0.98f, 0.97f, 0.95f, 1f),   // 略降亮，压住生成图边缘纸白
+            Modulate = new Color(1f, 1f, 1f, 1f),   // v4.02 纸白已抠净，保留水墨原色
         };
         _game.AddChild(prop);
     }
@@ -3904,52 +3906,25 @@ public partial class N918Level : Node2D
                     DrawRect(new Rect2(x, GroundY + 12f, 24f, 46f), stone);
             }
 
-            // 柳条湖爆破点地名木牌：立在断轨缺口旁，点出事件地点（手绘漫画风：木纹 + 硬边墨线 + 高光 + 手写感刻字）
+            // 柳条湖爆破点地名木牌：立在断轨缺口旁，点出事件地点。
+            // v4.02：板身贴图重绘为同源钢笔淡彩水墨——毛笔手绘「柳条湖」+ 边角弹孔战损。
+            // 文字与战损已烘进贴图，删掉旧的程序化印刷字（ThemeDB.DrawString）与穿字弹孔/斜裂，
+            // 彻底消除「字被涂改」的怪相；贴图自带细墨框，不再叠程序化硬边黑框。
             float bx = LiutiaohuBreakX + LiutiaohuBreakW + 42f;
             var woodShade = new Color(0.42f, 0.28f, 0.15f, 0.96f);
             // 立柱（加高到板顶以上，避免「板浮空」）
             DrawLine(new Vector2(bx, GroundY + 4f), new Vector2(bx, GroundY - 96f), wood, 6f, false);
             DrawLine(new Vector2(bx - 2f, GroundY + 2f), new Vector2(bx - 2f, GroundY - 94f), woodShade, 2f, false);
-            // v3.81：板身改同源手绘木纹贴图（从 door_leaf_burnt.png 裁片提亮），
-            // 不再是纯色 DrawRect + 程序化横线木纹 —— 与房屋 / 铁轨同一支笔。
-            var signRect = new Rect2(bx - 66f, GroundY - 90f, 132f, 44f);
+            // v4.02：新贴图 922x364（约 2.53:1），按原视觉宽度铺满，高度随比例微调。
+            var signRect = new Rect2(bx - 70f, GroundY - 100f, 140f, 55f);
             _signWoodTex ??= GD.Load<Texture2D>("res://assets/art/props/liutiaohu_sign_wood.png");
             if (_signWoodTex != null)
                 DrawTextureRect(_signWoodTex, signRect, false);
             else
+            {
                 DrawRect(signRect, new Color(0.72f, 0.54f, 0.32f, 0.98f)); // 贴图缺失兜底
-            DrawRect(signRect, ink, false, 4f);
-            DrawRect(new Rect2(bx - 60f, GroundY - 84f, 120f, 32f), ink, false, 1f);
-            // v3.80：柳条湖地名文字——用 ThemeDB.FallbackFont 直接绘制（与 HUD 的「生命/手榴弹」同一套，
-            // _Ready 已把它设为工程内置 CJK 字体，Capture/游戏都非 null）。先量字宽再居中，基线对齐板面中部。
-            var dfont = ThemeDB.FallbackFont;
-            if (dfont != null)
-            {
-                int fs = 28;
-                Vector2 tsz = dfont.GetStringSize("柳条湖", HorizontalAlignment.Left, -1, fs);
-                float tx = bx - tsz.X / 2f;
-                float ty = GroundY - 66f + tsz.Y * 0.42f; // 基线：让字形视觉居中于板面
-                DrawString(dfont, new Vector2(tx, ty), "柳条湖",
-                    HorizontalAlignment.Left, -1, fs, new Color(0.16f, 0.10f, 0.06f, 0.97f));
+                DrawRect(signRect, ink, false, 3f);
             }
-            // 战损：弹孔（深色洞）+ 放射裂纹 + 木牌斜裂，消除「工工整整无破损」
-            var holes = new[] { new Vector2(bx - 28f, GroundY - 66f), new Vector2(bx + 40f, GroundY - 56f) };
-            foreach (var h in holes)
-            {
-                DrawCircle(h, h == holes[0] ? 4.5f : 3.5f, new Color(0.10f, 0.07f, 0.04f));
-                for (int k = 0; k < 5; k++)
-                {
-                    float ang = k * Mathf.Tau / 5f + k * 0.37f;
-                    DrawLine(h, h + new Vector2(Mathf.Cos(ang), Mathf.Sin(ang)) * 12f,
-                        new Color(0.18f, 0.12f, 0.07f), 1.2f, false);
-                }
-            }
-            DrawLine(new Vector2(bx - 52f, GroundY - 87f), new Vector2(bx + 42f, GroundY - 51f),
-                new Color(0.16f, 0.10f, 0.06f, 0.82f), 1.4f, false);
-            // 四角铆钉（3.5px 深色，确保可见）
-            foreach (var c in new[] { new Vector2(bx - 60f, GroundY - 85f), new Vector2(bx + 60f, GroundY - 85f),
-                new Vector2(bx - 60f, GroundY - 51f), new Vector2(bx + 60f, GroundY - 51f) })
-                DrawCircle(c, 3.5f, woodShade);
         }
 
         private void DrawTrenchLines()
