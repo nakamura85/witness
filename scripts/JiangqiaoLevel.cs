@@ -243,6 +243,50 @@ public partial class JiangqiaoLevel : Node2D
     /// <summary>实机截图用：强制指定钟点（&lt;0 = 正常走时）。</summary>
     public float DebugClock = -1f;
 
+    // —— v4.05 四级天气系统 ——
+    // 史实：1931 年 11 月嫩江流域约 -30℃、江面封冻。天气在干冷晴 / 小雪 / 中风雪 /
+    // 暴风雪四级之间平滑游走；以小雪为最常见的底噪，暴风雪随机偶发。
+    // 权重 0=晴 / 0.33=小雪 / 0.66=中风雪 / 1=暴风雪，全部连续插值，无瞬间切换。
+    private float _weather = 0.30f;            // 开场即小雪（渐入，不突然满屏）
+    private float _weatherTarget = 0.33f;
+    private float _nextWeatherShift = 14f;     // 距下次换目标天气的秒数
+    private readonly RandomNumberGenerator _wxRng = new();
+    /// <summary>实机截图用：强制指定天气权重（&lt;0 = 自动游走）。</summary>
+    public float DebugWeather = -1f;
+    private static readonly float[] WeatherLevels = { 0f, 0.33f, 0.66f, 1f };
+
+    // —— v4.05 同关卡多地区分幕 ——
+    // 江桥抗战史实推进：江桥北岸阵地(11.4) → 三间房车站(11.12-17) → 蘑菇溪(11.19)。
+    // 都在同一个江桥关卡内，玩家向东跨过地区边界时触发过场：换远山贴图 + 换任务目标。
+    // 不动关卡几何（房屋/敌人/口述）位置，只换背景与叙事，风险最低。
+    private struct ActDef
+    {
+        public string Name;
+        public float FromX;
+        public float ToX;
+        public string Mountain;
+        public string Objective;
+        public string Toast;
+    }
+    private static readonly ActDef[] Acts =
+    {
+        new() { Name = "江桥北岸阵地", FromX = 0f, ToX = 1750f, Mountain = "mountains",
+            Objective = "记录阵地上幸存者的口述",
+            Toast = "第一幕 · 江桥北岸阵地（1931.11.4）" },
+        new() { Name = "三间房车站", FromX = 1750f, ToX = 3500f, Mountain = "mountains_sanjianfang",
+            Objective = "继续向东，记录三间房撤退者的口述",
+            Toast = "第二幕 · 三间房车站（11.12-17）" },
+        new() { Name = "蘑菇溪阵地", FromX = 3500f, ToX = 5200f, Mountain = "mountains_moguxi",
+            Objective = "带走最后的口述，向蘑菇溪突围",
+            Toast = "第三幕 · 蘑菇溪阵地（11.19）" },
+    };
+    private int _act = 0;
+    /// <summary>实机截图用：强制指定地区幕（&lt;0 = 按玩家位置自动推进）。</summary>
+    public int DebugAct = -1;
+    /// <summary>Backdrop.DrawFar 读这个决定用哪张远山贴图。</summary>
+    public string ActiveMountain = "mountains";
+    private bool _actSwitching;
+
     /// <summary>v2.8: verification switch, hides the falling snow so the shake
     /// check can measure the backdrop on its own.</summary>
     public bool DebugNoSnow;
@@ -1160,7 +1204,9 @@ public partial class JiangqiaoLevel : Node2D
                 GD.Print($"DIAGDBG layer kind={l.Kind} factor={l.Factor} pos={l.Position} camX={camX}");
         if (_smokeMid != null)
             _smokeMid.Position = new Vector2(camX * (1f - MidFactor), 0f);
-        _snow.Wind = 0.55f + Mathf.Sin(_elapsed * 0.35f) * 0.35f;
+
+        // v4.05: 天气驱动雪量/风速/雾；昼夜仍独立由游戏钟驱动。
+        UpdateWeather(f);
 
         UpdateDayCycle(f);
 
@@ -1199,6 +1245,42 @@ public partial class JiangqiaoLevel : Node2D
         CheckEnding();
     }
 
+    // ================= 天气（v4.05 四级连续） =================
+
+    /// <summary>
+    /// 四级天气平滑游走：干冷晴 / 小雪 / 中风雪 / 暴风雪。目标按史实权重随机选取
+    /// （小雪最常见、暴风雪偶发），当前权重以有限速度逼近目标——渐变，不瞬间切换。
+    /// 雪量/风速/雾全部由 SnowScreen 内部按权重连续映射。
+    /// </summary>
+    private void UpdateWeather(float f)
+    {
+        if (DebugWeather >= 0f)
+        {
+            _weather = Mathf.Clamp(DebugWeather, 0f, 1f);
+            _weatherTarget = _weather;
+        }
+        else
+        {
+            _nextWeatherShift -= f;
+            if (_nextWeatherShift <= 0f)
+            {
+                // 史实严冬权重：小雪 45% / 晴 20% / 中风雪 25% / 暴风雪 10%
+                float r = GD.Randf();
+                _weatherTarget = r < 0.20f ? 0f : r < 0.65f ? 0.33f : r < 0.90f ? 0.66f : 1f;
+                // 换档间隔 14–26 秒；级别间切换本身再花 ~4 秒渐变
+                _nextWeatherShift = 14f + GD.Randf() * 12f;
+            }
+            // 有限速度逼近：约 4 秒走完一档（0.33），平滑无跳变
+            _weather = Mathf.MoveToward(_weather, _weatherTarget, f * 0.085f);
+        }
+
+        if (_snow == null) return;
+        _snow.Weather = _weather;
+        // 风速随天气增强：晴 0.5 → 暴风雪 2.1，仍带低频阵风摆动
+        float gust = Mathf.Sin(_elapsed * 0.35f) * 0.18f + Mathf.Sin(_elapsed * 0.11f) * 0.12f;
+        _snow.Wind = Mathf.Lerp(0.5f, 2.1f, _weather) + gust * (0.4f + _weather * 0.6f);
+    }
+
     // ================= 昼夜 =================
 
     /// <summary>
@@ -1218,26 +1300,46 @@ public partial class JiangqiaoLevel : Node2D
         }
 
         float t = _clock;
-        // ---- world tint keyframes: pre-dawn / dawn / day / dusk / night ----
-        Color tint;
-        if (t < SunriseH - 0.9f)          // deep pre-dawn
-            tint = new Color(0.42f, 0.47f, 0.60f);
-        else if (t < SunriseH + 0.7f)     // dawn warms up
-            tint = LerpC(new Color(0.42f, 0.47f, 0.60f), new Color(0.85f, 0.78f, 0.72f),
-                (t - (SunriseH - 0.9f)) / 1.6f);
-        else if (t < SunsetH - 0.8f)      // full winter day
-            tint = new Color(1f, 1f, 1f);
-        else if (t < SunsetH + 0.9f)      // dusk amber
-            tint = LerpC(new Color(1f, 1f, 1f), new Color(0.72f, 0.62f, 0.58f),
-                (t - (SunsetH - 0.8f)) / 1.7f);
-        else                              // night falls, no moon tonight (月已落)
-            tint = new Color(0.40f, 0.44f, 0.58f);
-        _tint.Color = tint;
+        // v4.05: world tint 改为多关键帧连续插值（smoothstep），消除旧 if-else 分档
+        // 在日出/日落边界的颜色跳变——现在整条时间轴都是平滑过渡，没有"突然亮/暗"。
+        // 关键帧沿用原来的夜/黎明/白天/黄昏/夜配色与 06:32 / 16:29 实算时刻。
+        _tint.Color = TintAt(t);
 
         // shadow kit follows the same clock: sun azimuth + night softness
         SnowShadow.DayT = t;
 
         if (_sky != null) _sky.Art.DayT = t;
+    }
+
+    // 昼夜色调关键帧（时刻小时, 颜色）：夜→残夜→黎明→晨光→冬日白天→黄昏→暮色→夜
+    private static readonly (float h, Color c)[] TintKeys =
+    {
+        (0f,    new Color(0.40f, 0.44f, 0.58f)),  // 深夜
+        (5.0f,  new Color(0.42f, 0.47f, 0.60f)),  // 残夜偏冷
+        (6.53f, new Color(0.55f, 0.57f, 0.64f)),  // 日出 06:32：开始回暖
+        (7.23f, new Color(0.85f, 0.78f, 0.72f)),  // 晨光暖
+        (8.20f, new Color(1f, 1f, 1f)),           // 冬日白天
+        (15.60f,new Color(1f, 1f, 1f)),           // 白天维持
+        (16.48f,new Color(0.86f, 0.76f, 0.66f)),  // 日落 16:29：琥珀
+        (17.40f,new Color(0.62f, 0.58f, 0.60f)),  // 暮色
+        (18.60f,new Color(0.42f, 0.46f, 0.59f)),  // 入夜
+        (19.20f,new Color(0.40f, 0.44f, 0.58f)),  // 夜
+    };
+
+    /// <summary>多关键帧连续采样：相邻帧之间用 smoothstep,整条时间轴无硬切。</summary>
+    private static Color TintAt(float t)
+    {
+        if (t <= TintKeys[0].h) return TintKeys[0].c;
+        for (int i = 1; i < TintKeys.Length; i++)
+        {
+            if (t > TintKeys[i].h) continue;
+            var a = TintKeys[i - 1];
+            var b = TintKeys[i];
+            float k = Mathf.Clamp((t - a.h) / (b.h - a.h), 0f, 1f);
+            k = k * k * (3f - 2f * k);           // smoothstep：两端导数为零，衔接无折角
+            return LerpC(a.c, b.c, k);
+        }
+        return TintKeys[^1].c;
     }
 
     private static Color LerpC(Color a, Color b, float t)
@@ -1654,9 +1756,41 @@ public partial class JiangqiaoLevel : Node2D
 
     private void UpdateObjective()
     {
+        // v4.05: 玩家向东跨过地区边界 → 换幕（同关卡内）：换远山背景 + 报幕 + 白闪过场。
+        CheckActTransition();
         int n = Mathf.Min(GameState.I.S.JiangqiaoTestimony.Count, 3);
-        string tail = n >= 3 ? "三份口述已齐——沿铁路向东，送出记录。" : "沿阵地向东，记录阵地上还活着的人（按住 E）。";
-        _hud.SetObjective($"已记录 {n} / 3    ·    {tail}");
+        // 当前地区任务随幕推进；口述总数仍全程累计（3 份是通关硬条件）。
+        string actObj = Acts[_act].Objective;
+        string tail = n >= 3 ? "三份口述已齐——沿铁路向东，送出记录。" : actObj + "（按住 E）";
+        _hud.SetObjective($"【{Acts[_act].Name}】 已记录 {n} / 3    ·    {tail}");
+    }
+
+    /// <summary>跨过地区尾端触发换幕：不换关卡，只换远山背景/任务/报幕。</summary>
+    private void CheckActTransition()
+    {
+        if (DebugAct >= 0)
+        {
+            int want = Mathf.Clamp(DebugAct, 0, Acts.Length - 1);
+            if (want != _act)
+            {
+                _act = want;
+                ActiveMountain = Acts[want].Mountain;
+                foreach (var l in _layers) l.QueueRedraw();
+            }
+            return;
+        }
+        if (_actSwitching || _act >= Acts.Length - 1) return;
+        if (PlayerX < Acts[_act].ToX) return;
+
+        _actSwitching = true;
+        int next = _act + 1;
+        _act = next;
+        ActiveMountain = Acts[next].Mountain;
+        foreach (var l in _layers) l.QueueRedraw();     // 远山层立刻重绘新贴图
+        _flashA = 0.72f;                                 // 白闪过场（雪地大雪盲感）
+        _hud.Toast(Acts[next].Toast);
+        // 短暂锁，防止同一帧连续触发；0.6s 后解锁
+        GetTree().CreateTimer(0.6f).Timeout += () => _actSwitching = false;
     }
 
     private void UpdatePrompts()
@@ -2325,8 +2459,9 @@ public partial class JiangqiaoLevel : Node2D
 
         private void DrawFar()
         {
-            // far range: generated watercolor panorama, mirror-tiled so seams match
-            var mtn = Tex("mountains");
+            // v4.05: 远山随当前地区切换（江桥雪山 / 三间房车站 / 蘑菇溪林地）。
+            // 三段共用同一张雪山笔触，切幕只换贴图名，风格同源、无硬切。
+            var mtn = Tex(_lvl.ActiveMountain);
             if (mtn != null)
             {
                 float h = 296f;
@@ -4923,20 +5058,26 @@ public partial class JiangqiaoLevel : Node2D
         private float _blizzardIntensity;
         public float Blizzard => _blizzardIntensity;
 
+        // v4.05 四级天气：外部驱动权重 0=干冷晴 / 0.33=小雪 / 0.66=中风雪 / 1=暴风雪。
+        // 负数 = 不用外部驱动，退回本类内部的随机暴风雪（无关卡驱动时的兜底）。
+        public float Weather = -1f;
+
         public override void _Ready()
         {
             _rng.Seed = 20311104;
-            for (int i = 0; i < 240; i++) AddFlake();
+            // 开局从少量雪开始（不是一上来满屏）：外部天气未接管时给一个温和底噪。
+            for (int i = 0; i < 90; i++) AddFlake(fromTop: false);
             _nextBlizzard = 25f + _rng.Randf() * 20f;
         }
 
-        private void AddFlake()
+        private void AddFlake(bool fromTop = true)
         {
             float depth = _rng.Randf();
             _flakes.Add(new Flake
             {
                 X = _rng.Randf() * 1280f,
-                Y = _rng.Randf() * 720f,
+                // 渐变期新增的雪从画面顶端飘入，不在屏幕中间凭空冒出；开局填充才铺满全屏。
+                Y = fromTop ? -10f - _rng.Randf() * 60f : _rng.Randf() * 720f,
                 Spd = 26f + depth * 74f,          // 近处快、远处慢
                 Size = 0.9f + depth * 2.3f,       // 全是柔和圆点，没有几何形状
                 Sway = _rng.Randf() * Mathf.Tau,
@@ -4960,28 +5101,38 @@ public partial class JiangqiaoLevel : Node2D
             float f = (float)delta;
             float t = (float)Time.GetTicksMsec() / 1000f;
 
-            // 暴风雪计时
-            _nextBlizzard -= f;
-            if (_blizzardT > 0f)
+            // v4.05 四级天气：外部 Weather 优先（关卡层平滑游走于晴/小雪/中风雪/暴风雪）；
+            // Weather<0 时退回内部随机暴风雪计时（兜底，保证无驱动也有天气变化）。
+            if (Weather >= 0f)
             {
-                _blizzardT -= f;
-                if (_blizzardT <= 0f)
+                _blizzardIntensity = Mathf.Clamp(Weather, 0f, 1f);
+            }
+            else
+            {
+                _nextBlizzard -= f;
+                if (_blizzardT > 0f)
                 {
-                    _blizzardT = 0f;
-                    _nextBlizzard = 20f + _rng.Randf() * 25f;
+                    _blizzardT -= f;
+                    if (_blizzardT <= 0f)
+                    {
+                        _blizzardT = 0f;
+                        _nextBlizzard = 20f + _rng.Randf() * 25f;
+                    }
                 }
-            }
-            else if (_nextBlizzard <= 0f)
-            {
-                _blizzardT = 8f + _rng.Randf() * 7f;
+                else if (_nextBlizzard <= 0f)
+                    _blizzardT = 8f + _rng.Randf() * 7f;
+                float targetBlizzard = _blizzardT > 0f ? 1f : 0f;
+                _blizzardIntensity = Mathf.Lerp(_blizzardIntensity, targetBlizzard, f * 0.6f);
             }
 
-            // 平滑过渡
-            float targetBlizzard = _blizzardT > 0f ? 1f : 0f;
-            _blizzardIntensity = Mathf.Lerp(_blizzardIntensity, targetBlizzard, f * 0.6f);
-
-            // 动态增减：暴风雪时 ~640 颗（风雪弥漫），平时 240
-            int targetCount = (int)Mathf.Lerp(240f, 640f, _blizzardIntensity);
+            // 四级雪量连续映射：晴~30 / 小雪~180 / 中风雪~380 / 暴风雪~640。
+            // 晴天也留极少量远处雪点，避免"完全没有天气"的空场；晴→雪是渐变不是开关。
+            float w = _blizzardIntensity;
+            float snowT = Mathf.Clamp(w / 0.34f, 0f, 1f);                  // 晴→小雪
+            float windT = Mathf.Clamp((w - 0.34f) / 0.33f, 0f, 1f);        // 小雪→中风雪
+            float blizT = Mathf.Clamp((w - 0.67f) / 0.33f, 0f, 1f);        // 中风雪→暴风雪
+            int targetCount = (int)Mathf.Lerp(30f, 640f,
+                Mathf.Clamp(0.24f * snowT + 0.36f * windT + 0.40f * blizT, 0f, 1f));
             while (_flakes.Count < targetCount) AddFlake();
             if (_flakes.Count > targetCount)
                 _flakes.RemoveRange(targetCount, _flakes.Count - targetCount);
@@ -5008,19 +5159,21 @@ public partial class JiangqiaoLevel : Node2D
 
         public override void _Draw()
         {
-            // 暴风雪 fog：垂直渐变遮罩（顶浓脚淡，压远景不压玩家脚边）
-            if (_blizzardIntensity > 0.12f)
+            // v4.05 四级雾：晴→无，小雪→几乎无，中风雪→淡，暴风雪→浓。
+            // 连续权重驱动（顶浓脚淡，压远景不压玩家脚边），不再跟暴风雪二值绑定。
+            float fog = Mathf.Clamp((_blizzardIntensity - 0.30f) / 0.70f, 0f, 1f);
+            if (fog > 0.01f)
             {
                 var s = GetViewportRect().Size;
-                float topAlpha = 0.34f * _blizzardIntensity;
-                float midAlpha = 0.20f * _blizzardIntensity;
-                float botAlpha = 0.06f * _blizzardIntensity;
+                float topAlpha = 0.34f * fog;
+                float midAlpha = 0.20f * fog;
+                float botAlpha = 0.06f * fog;
                 float midY = s.Y * 0.55f;
                 float botY = s.Y * 0.82f;
                 DrawRect(new Rect2(0, 0, s.X, midY), new Color(0.72f, 0.77f, 0.80f, topAlpha));
                 DrawRect(new Rect2(0, midY, s.X, botY - midY), new Color(0.74f, 0.78f, 0.81f, midAlpha));
                 DrawRect(new Rect2(0, botY, s.X, s.Y - botY), new Color(0.78f, 0.81f, 0.83f, botAlpha));
-                DrawRect(new Rect2(0, 0, s.X, s.Y), new Color(0.82f, 0.85f, 0.87f, 0.05f * _blizzardIntensity));
+                DrawRect(new Rect2(0, 0, s.X, s.Y), new Color(0.82f, 0.85f, 0.87f, 0.05f * fog));
             }
 
             // 雪花：永远是柔和圆点（外晕 + 实心核），没有任何线条形态；
