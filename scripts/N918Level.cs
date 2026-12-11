@@ -317,8 +317,8 @@ public partial class N918Level : Node2D
     ///   通信据点      ~4300-4900  →  comm 无线电发信机据点（可搜 + 供电 + 发报通关）
     /// 远景废墟列（f1~f4）为纯背景，不可进入。
     ///
-    /// comm 暂用 house_intact_near 作可见占位（独立据点建筑）；待美术交付专属
-    /// radio_station / comm_post 贴图后，把 tex 名切回即可（EnterableHouse.LoadTex 已有 null 兜底）。
+    /// comm 用专属军事据点贴图 radio_station（本就无雪，沿用）。该贴图背景的灰白
+    /// 棋盘格已于 v3.42 抠成透明（RGBA），不再污染画面。
     /// </summary>
     private void BuildHouses()
     {
