@@ -112,6 +112,19 @@ public partial class SpriteActor : Node2D
     // v2.7 recoil: rotation around the hip line + compensation + upper body push back
     private float _recoilRot, _recoilBack;
 
+    // ===== v4.01 连续骨架运动学：消除"扯线人偶/卡顿" =====
+    // 旧版把外部 Phase 直接拿来摆腿，而外部站定时会 Phase=Lerp(Phase,0) 把相位硬拉回，
+    // 于是腿在摆动中途被瞬移复位——这就是卡顿。改为本类自己积分一条连续相位，
+    // 只按 Speed 平滑推进；所有状态切换都走指数平滑，不再有硬跳变。
+    private float _stridePhase;        // 自积分连续步态相位（弧度）
+    private float _strideSpeed;        // 平滑后的步频
+    private float _moveBlend;          // 0=站定 1=行进，平滑过渡
+    private float _aimSmooth;          // 平滑后的瞄准量
+    private float _lowBlend;           // 0=站立 1=蹲/趴，平滑过渡专姿
+    private float _poseMix;            // 专姿图与纸娃娃的交叉淡入(0..1)
+    private Texture2D _lastPoseTex;    // 上一帧专姿贴图，用于检测"换姿"重放过渡
+    private float _frontFootLift, _backFootLift;  // 摆动腿抬脚像素（椭圆步态）
+
     public readonly float Height;
 
     public SpriteActor(Kind kind)
@@ -336,15 +349,36 @@ public partial class SpriteActor : Node2D
         bool standingWalk = !air && !Vaulting && !low && (Moving || Speed > 2f);
         bool crouchWalk = !air && !Vaulting && Crouched && !Prone && (Moving || Speed > 2f);
         bool proneWalk = !air && !Vaulting && Prone && (Moving || Speed > 2f);
+        bool anyWalk = standingWalk || crouchWalk || proneWalk;
+
+        // 专姿信息提前取，供切换淡入检测复用（PoseInfo 只依赖状态字段，提前安全）
+        var (ptex, ps, pox, muzY) = PoseInfo();
+
+        // ===== v4.01 连续步态核心：自积分相位 + 平滑移动包络 =====
+        // 不再直接用外部 Phase（外部会在站定时 Lerp(Phase,0) 导致摆腿中途瞬移复位=卡顿）。
+        // 步频由 Speed 推出，自己累积；行进强度平滑渐变，停下时摆幅自然收敛到中立位。
+        float stepRate = 2.2f + Mathf.Abs(Speed) * 0.064f;          // Speed 96→8.3, 64→6.3, 38→4.6 rad/s
+        _strideSpeed = Mathf.Lerp(_strideSpeed, stepRate, 1f - Mathf.Exp(-f * 7f));
+        if (anyWalk) _stridePhase += f * _strideSpeed;               // 连续推进，不复位
+        float moveTarget = anyWalk ? 1f : 0f;
+        _moveBlend = Mathf.Lerp(_moveBlend, moveTarget, 1f - Mathf.Exp(-f * (anyWalk ? 9f : 7f)));
+        if (_moveBlend < 0.004f) _moveBlend = 0f;                    // 收敛到静止摆幅=0
+        float P = _stridePhase;                                       // 全段动画统一用连续相位
+
+        // 专姿切换淡入：换新姿势时从轻微缩小+半透明过渡进来，消除"啪"地换图硬切
+        if (ptex != _lastPoseTex)
+        {
+            _poseMix = 0f;
+            _lastPoseTex = ptex;
+        }
+        _poseMix = Mathf.MoveToward(_poseMix, 1f, f * 7f);
 
         // —— 翻转：子容器 Scale.X = FacingRight ? 1 : -1 ——
         // 比 Sprite2D.FlipH 更安全（FlipH 在 Centered=false 上会产生位置偏移）
         _flip.Scale = new Vector2(FacingRight ? 1f : -1f, 1f);
 
         // —— 专姿立绘切换（军人标准姿势）：趴下 > 蹲下 > 站姿瞄准 ——
-        // 优先级最高的状态用整张专项立绘替换纸娃娃，动作是按军事条令画的，
-        // 不再靠刚性贴图变形硬凑。腾空/翻越时不进入专姿。
-        var (ptex, ps, pox, muzY) = PoseInfo();
+        // ptex/ps/pox/muzY 已在平滑段前取好（见本方法开头），此处直接复用。
         // 趴/蹲：无论静止还是前进，一律用整张专项立绘（姿势按军事条令画、解剖正确）。
         // 之前 v3.12 为了让"前进"有腿部摆动，把移动中的趴/蹲退回纸娃娃——结果把站立的
         // 上半身立绘竖直压扁到 48% 再配横过来的腿，横板下像人折坏/压扁，观感很怪；
@@ -357,29 +391,34 @@ public partial class SpriteActor : Node2D
             _torso.Visible = false; _legBack.Visible = false; _legFront.Visible = false;
             if (_hip != null) _hip.Visible = false;
             _pose.Texture = ptex;
-            _pose.Scale = new Vector2(ps, ps);
 
-            float bob = 0f, sway = 0f;
+            // v4.01: 换姿淡入——从 0.90 缩放 + 轻微下沉渐入到位，消除硬切；
+            // 全部爬行起伏走连续相位 P 与平滑包络 _moveBlend，停下时自然收住。
+            float morph = 0.90f + 0.10f * _poseMix;
+            _pose.Scale = new Vector2(ps * morph, ps * morph);
+
+            float bob = 0f, sway = 0f, tilt = 0f;
             if (proneWalk)
             {
-                // #anim1: prone crawl - make the body clearly heave and rock so
-                // it reads as "dragging forward on elbows", not a frozen sheet
-                // sliding. Amplitude is in px on a ~108px figure.
-                bob = Mathf.Sin(Phase) * 4.6f;
-                sway = Mathf.Cos(Phase) * 3.0f;
+                // 匍匐：肘撑前拖——躯干随机对齐的连续相位做前后推拉 + 轻微上下起伏，
+                // 两个频率错开避免机械重复；幅度随移动包络平滑进出。
+                bob = (Mathf.Sin(P * 2f) * 2.2f) * _moveBlend;
+                sway = Mathf.Sin(P) * 3.2f * _moveBlend;
+                tilt = Mathf.Sin(P) * 0.035f * _moveBlend;   // 头部随爬行动作轻微起伏
             }
             else if (crouchWalk)
             {
-                // #anim1: crouch-walk - heavier weight drop on each step + rock,
-                // so the motion is legible without distorting the crouch silhouette.
-                bob = Mathf.Abs(Mathf.Cos(Phase)) * 3.4f - 1.7f;
-                sway = Mathf.Sin(Phase) * 2.2f;
+                // 蹲行：重心随步平滑下沉（连续相位，去掉 Abs 尖点）+ 左右摇摆
+                bob = (Mathf.Cos(P * 2f) * 1.8f) * _moveBlend;
+                sway = Mathf.Sin(P) * 2.0f * _moveBlend;
+                tilt = Mathf.Sin(P) * 0.022f * _moveBlend;
             }
-            // v3.13: 落地缓冲也接到专姿立绘上——着地那一瞬间整个人往下沉一下
-            // 再弹回来。以前只有纸娃娃分支有，蹲/趴/站专姿图落地是硬接地的。
             bob -= _landT * 3.4f;
+            bob += (1f - _poseMix) * 5f;   // 换姿瞬间轻微下沉，淡入到位
 
-            _pose.Position = new Vector2(pox - Facing * 6f * Recoil + sway, -sz.Y * ps + bob);
+            _pose.Position = new Vector2(pox - Facing * 6f * Recoil + sway, -sz.Y * ps * morph + bob + sz.Y * ps * (1f - morph));
+            _pose.Rotation = tilt * Facing;
+            _pose.Modulate = new Color(1f, 1f, 1f, 0.55f + 0.45f * _poseMix);
             _pose.Visible = true;
             // 枪口锚点（flip 空间，x 朝前），_Draw 里乘 Facing 转回画面空间
             _poseMuzzle = new Vector2(pox + sz.X * ps * 0.97f, -sz.Y * ps * (1f - muzY));
@@ -395,22 +434,33 @@ public partial class SpriteActor : Node2D
 
         // —— 腿：剪刀步 / 跳跃收腿 / 蹲姿折叠 ——
         float legK = 1f; // 腿的纵向压缩（蹲/落地缓冲时 <1，脚底要贴回地面）
-        float swing = Mathf.Sin(Phase);
+        float swing = Mathf.Sin(P);            // v4.01: 连续相位，不再被外部 Phase 复位打断
         float frontRot = 0f, backRot = 0f;
+        float frontK = legK, backK = legK;     // v4.01: 前后腿独立压缩——摆动腿抬脚屈膝
         if (standingWalk)
         {
-            // #anim1: widen the scissor so the stride reads as walking, not
-            // sliding-in-place. Kept asymmetric (front lifts a touch more) so
-            // the two leg strips don't fan open at the crotch seam.
-            frontRot = -swing * 0.36f * Facing;
-            backRot = swing * 0.30f * Facing;
+            // v4.01 骨骼式步行：摆腿画椭圆弧——前摆时抬脚屈膝、后撑时脚贴地蹬伸。
+            // 两条腿相位差 π（交替），摆幅随 _moveBlend 平滑进出（停下时自然收住，不再瞬移）。
+            float a = _moveBlend;                              // 平滑行进包络
+            float sp = Mathf.Sin(P);                           // 前后摆
+            float cp = Mathf.Cos(P);                           // 抬脚分量（与摆正交）
+            // 前腿：向前摆(sp>0)时抬起——腿片缩短+脚上提；后腿反相
+            float frontLift = Mathf.Max(0f, sp) * a;
+            float backLift = Mathf.Max(0f, -sp) * a;
+            frontRot = -sp * 0.40f * a * Facing;
+            backRot = sp * 0.34f * a * Facing;
+            frontK = legK * (1f - 0.10f * frontLift);          // 屈膝：摆动腿缩短约10%
+            backK = legK * (1f - 0.10f * backLift);
+            _frontFootLift = frontLift * 7f;                   // 抬脚上提像素（SetLeg 消费）
+            _backFootLift = backLift * 7f;
+            _ = cp; // 保留余弦相位以备细调，当前抬脚已由 lift 表达
         }
         else if (Prone)
         {
             // 匍匐：双腿向后伸平贴地拖行。镜像对称姿势，旋转不乘 Facing
             //（镜像容器会自动把方向翻到角色背后）
             legK = 1f;
-            float crawl = proneWalk ? Mathf.Sin(Phase) * 0.40f : 0f;  // 加大爬行腿摆幅度，明确匍匐前进感（#8）
+            float crawl = proneWalk ? Mathf.Sin(P) * 0.40f * _moveBlend : 0f;  // 连续相位+平滑包络
             frontRot = 1.42f + crawl;
             backRot = 1.56f - crawl;
         }
@@ -445,8 +495,11 @@ public partial class SpriteActor : Node2D
         if (_landT > 0f && !Crouched)
             legK *= 1f - 0.10f * _landT;
 
-        SetLeg(_legFront, frontRot, legK, Prone ? -Height * 0.26f : float.NaN);
-        SetLeg(_legBack, backRot, legK, Prone ? -Height * 0.24f : float.NaN);
+        // 非站立分支不抬脚（蹲/跳/匍匐的抬脚由各自姿态本身表达）
+        if (!standingWalk) { _frontFootLift = 0f; _backFootLift = 0f; }
+        frontK *= legK; backK *= legK;   // 叠加落地缓冲压缩
+        SetLeg(_legFront, frontRot, frontK, Prone ? -Height * 0.26f : float.NaN, _frontFootLift);
+        SetLeg(_legBack, backRot, backK, Prone ? -Height * 0.24f : float.NaN, _backFootLift);
 
         // —— 躯干：步伐起伏 + 前倾 + 后坐 + 蹲压 + 落地缓冲 ——
         float torsoY = -Height;
@@ -465,16 +518,16 @@ public partial class SpriteActor : Node2D
             // 一旦放倒步枪会竖着戳地；压平则枪线保持水平，读作"低姿持枪匍匐"）。
             // 髋部桥片已隐藏，腿部由 Prone 分支向后伸平衔接。
             torsoScale = new Vector2(1.02f, 0.48f);
-            // 前进时躯干随爬行前后错动 + 轻微扭转，给出明确的爬行感（#8）
-            torsoY = -Height * 0.37f + (proneWalk ? Mathf.Sin(Phase) * 2.2f : 0f);
-            torsoRot = 0.05f + (proneWalk ? Mathf.Sin(Phase) * 0.04f : 0f);
+            // 前进时躯干随爬行前后错动 + 轻微扭转，给出明确的爬行感（连续相位+平滑包络）
+            torsoY = -Height * 0.37f + (proneWalk ? Mathf.Sin(P) * 2.2f * _moveBlend : 0f);
+            torsoRot = 0.05f + (proneWalk ? Mathf.Sin(P) * 0.04f * _moveBlend : 0f);
         }
         else if (crouchWalk)
         {
             // 蹲走：蹲姿压缩 + 小幅度重心起伏（下沉量与腿部压缩匹配，髋部不脱节）
             torsoScale = new Vector2(1.06f, 0.76f);
-            torsoY += Height * 0.30f - Mathf.Abs(Mathf.Cos(Phase)) * 1.2f + 0.6f;
-            torsoRot = (0.18f + Mathf.Sin(Phase * 2f) * 0.02f) * Facing;
+            torsoY += Height * 0.30f - (0.5f + 0.5f * Mathf.Cos(P * 2f)) * 1.2f * _moveBlend + 0.6f;
+            torsoRot = (0.18f + Mathf.Sin(P * 2f) * 0.02f * _moveBlend) * Facing;
         }
         else if (Crouched)
         {
@@ -489,9 +542,11 @@ public partial class SpriteActor : Node2D
         }
         else if (standingWalk)
         {
-            // #anim1: bigger weight bounce per step so the stride is obvious
-            torsoY += -Mathf.Abs(Mathf.Cos(Phase)) * 3.6f + 1.8f;
-            torsoRot = (0.10f + Mathf.Sin(Phase * 2f) * 0.04f) * Facing;
+            // v4.01: 重心起伏走连续相位（cos 双频无 Abs 尖点），幅度随移动包络平滑进出；
+            // 每走一步身体随承重腿自然上下一次，不再有"到点跳一下"的顿挫。
+            float bounce = (0.5f + 0.5f * Mathf.Cos(P * 2f)) * _moveBlend;
+            torsoY += -bounce * 3.2f + 1.6f * _moveBlend;
+            torsoRot = (0.10f * _moveBlend + Mathf.Sin(P * 2f) * 0.035f * _moveBlend) * Facing;
         }
         else
         {
@@ -583,23 +638,25 @@ public partial class SpriteActor : Node2D
 
     /// <summary>摆腿 + 纵向压缩。压缩时 Position 下移让脚底始终贴地。
     /// pivotY 非默认时直接指定髋部 pivot 高度（匍匐用：髋点压到贴地）。</summary>
-    private void SetLeg(Sprite2D leg, float rot, float k, float pivotY = float.NaN)
+    private void SetLeg(Sprite2D leg, float rot, float k, float pivotY = float.NaN, float footLift = 0f)
     {
         leg.Rotation = rot;
         leg.Scale = new Vector2(_s, _s * k);
         // v2.7: when the torso kicks back on recoil the legs step back a bit
         // too, so the hips never get pulled out of the seam
         float back = -_recoilBack * 0.35f;
+        // v4.01: footLift 把摆动腿整体上提，配合 k 缩短 = 抬脚屈膝椭圆轨迹
+        float lift = -footLift;
         if (_maskedLegs)
         {
             // 分件腿：绕裆部铰链点转，压缩时把脚底拉回地面
             leg.Position = new Vector2(_pivotX * _s + back,
-                float.IsNaN(pivotY) ? -(_texH - _pivotY) * _s * k : pivotY);
+                (float.IsNaN(pivotY) ? -(_texH - _pivotY) * _s * k : pivotY) + lift);
         }
         else
         {
             leg.Position = new Vector2(leg.Position.X + back,
-                float.IsNaN(pivotY) ? -_legR * k : pivotY);
+                (float.IsNaN(pivotY) ? -_legR * k : pivotY) + lift);
         }
     }
 

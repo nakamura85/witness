@@ -164,7 +164,8 @@ public partial class AllySoldier : Node2D, ISkirmishAlly
                     if (!_loggedFire) { _loggedFire = true; GD.Print("[V369] ally opened fire on IJA"); }
                     _fig.MuzzleFlash = 1f;
                     _fig.Recoil = 1f;
-                    var from = Position + new Vector2(gap > 0f ? 30f : -30f, -66f);
+                    // v4.01: 友军开火同样从举枪立绘枪口锚点出弹（Aim 已在上方 MoveToward 到 1）
+                    var from = _fig != null ? _fig.MuzzleWorld() : Position + new Vector2(gap > 0f ? 30f : -30f, -66f);
                     var to = foeNode.Position + new Vector2(0f, -60f);
                     _b.BattleShot(from, to, true);
                     if (GD.Randf() < SkirmishRules.EnemyHitChance)

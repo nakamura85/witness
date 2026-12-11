@@ -1937,7 +1937,8 @@ public partial class JiangqiaoLevel : Node2D
     {
         if (!PlayerAlive || _ended || !_started) return;
 
-        var origin = e.Position + new Vector2(-46, -66);
+        // v4.01: 与九一八关同步——弹道起点改用自身举枪立绘枪口锚点
+        var origin = e._fig != null ? e._fig.MuzzleWorld() : e.Position + new Vector2(-46, -66);
         Vector2 to = _player.GlobalPosition + new Vector2(0, -38);
         bool crouching = Input.IsActionPressed("crouch") && _player.IsOnFloor();
         bool cover = PlayerInCover();
@@ -5214,7 +5215,9 @@ public partial class EnemySoldier : Node2D, ISkirmishFoe
             else if (_distractCd <= 0f)
             {
                 _distractCd = SkirmishRules.EnemyDistractInterval;
-                _level.BattleShot(Position + new Vector2(-30f, -66f),
+                // v4.01: 从自身举枪枪口出弹，不再用身体侧面硬编码偏移
+                var muzzle = _fig != null ? _fig.MuzzleWorld() : Position + new Vector2(-30f, -66f);
+                _level.BattleShot(muzzle,
                     allyNode.Position + new Vector2(0f, -60f), false);
                 if (GD.Randf() < SkirmishRules.EnemyHitChance)
                     ally.ApplySkirmishDamage(SkirmishRules.RifleDamage, false);

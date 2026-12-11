@@ -95,14 +95,14 @@ public partial class CaptureN918 : Node
         {
             GD.Print("CAPTURE_N918 stage5 -> shot radio station exterior");
             SaveShot("n918_04_radio_station.png");
-            FreezeAt(4400f);          // v3.66: 柳条湖南满铁路断轨爆破点（史实，无桥）
+            FreezeAt(4540f);          // v4.01: 断轨口(4532)正上方机位，让被炸铁轨贴图居中可见
             _frozeAt = _t;
             _stage = 6;
         }
-        // 6 (v3.66 新增): 断轨爆破点实机帧——证明九一八现场没有桥，只有被炸断的路轨
+        // 6 (v4.01): 断轨爆破点 + 铁轨尽头火车站同框验收帧
         else if (_stage == 6 && _t > _frozeAt + 2.5f)
         {
-            GD.Print("CAPTURE_N918 stage6 -> shot liutiaohu rail break");
+            GD.Print("CAPTURE_N918 stage6 -> shot liutiaohu rail break + train station");
             SaveShot("n918_06_liutiaohu_rail_break.png");
             FreezeAt(3600f);          // v3.69: 北大营营盘（中景 factor 0.24，此机位整组居中）
             _frozeAt = _t;

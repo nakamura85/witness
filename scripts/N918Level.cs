@@ -289,6 +289,7 @@ public partial class N918Level : Node2D
         BuildMidSmoke();
         BuildTerrain();
         BuildHouses();
+        AddRailBlastProp();   // v4.01: 柳条湖被炸铁轨水墨生成贴图（独立前景节点，避免被房屋/沙袋盖住）
         // v3.64b: CoverArt 在构造函数里就入树并先落位一次，那时房屋还没建；
         // 这里才是唯一能拿到完整门口/占地的时机，注入后重算落位。
         _coverArt.DoorXs = _doorXsAll.ToArray();
@@ -380,6 +381,10 @@ public partial class N918Level : Node2D
         // 不再引用江桥的坐标说明。它是通关关键机位，只给 ±18 微错落。
         AddHouse("comm", 4250f + hr.RandfRange(-18f, 18f), "radio_station",
             HouseWidthForWall("radio_station", WallH), true, 0f);
+        // v4.01: 南满铁路火车站——立在铁轨延伸进画面的一端（断轨口以东的开阔地），
+        // 符合 1931 年柳条湖—北大营段的日式砖木小站史实形制；地标建筑不可进入、不冒炊烟。
+        // 固定 x 不参与随机，保证每局都在铁轨尽头同一位置，读感稳定。
+        AddHouse("station", 4850f, "train_station", 300f, false, 0f);
     }
 
     /// <summary>
@@ -405,6 +410,9 @@ public partial class N918Level : Node2D
         // 通信据点 radio_station.png (1024x1285)：天线尖在 ~22%，屋顶在 ~45-62%，
         // 墙体恒定宽段从 ~60%(y≈771) 起、沙袋基底到 98%；eave 取屋顶转墙体的位置
         ["radio_station"] = 770f,
+        // v4.01: 南满铁路火车站 train_station.png (1536x1024)：站台檐口约 y≈470，
+        // 墙体从檐口落到地面基底。登记后 HouseWidthForWall 按比例算宽，建筑贴地不悬空。
+        ["train_station"] = 470f,
     };
 
     /// <summary>
@@ -478,6 +486,8 @@ public partial class N918Level : Node2D
         {
             // 通信据点是功能性建筑（通电+发报），不是民居，不在正中冒炊烟
             case "radio_station":
+            // v4.01: 火车站是公共地标建筑，不冒民居炊烟
+            case "train_station":
                 return;
 
             case "house_intact_near": case "house_intact_near_autumn":
@@ -630,6 +640,33 @@ public partial class N918Level : Node2D
                     Tint = tint,
                 });
         }
+    }
+
+    /// <summary>
+    /// v4.01: 柳条湖被炸铁轨——同源钢笔淡彩水墨生成贴图 rail_blast_wash.png。
+    /// 做成独立节点并给 ZIndex=1：盖住据点房子(z=-3)与地面(z=-10)的遮挡，
+    /// 但仍在士兵(z=2/3)与沙袋(z=5)之下——残骸铺在地上、人站在铁轨旁，物理层级正确。
+    /// 以断轨口为中心贴地，宽约 340px（覆盖 150px 缺口并向两侧过渡衔接平铺铁轨）。
+    /// </summary>
+    private void AddRailBlastProp()
+    {
+        // 断轨口常量定义在 GroundArt 嵌套类内，外层拿不到，这里用同一数值（4457+150/2=4532）
+        var tex = GD.Load<Texture2D>("res://assets/art/props/rail_blast_wash.png");
+        if (tex == null) return;
+        var sz = tex.GetSize();
+        float bw = 280f;
+        float bh = bw * sz.Y / sz.X;
+        float cx = 4480f;                                   // 断轨口 4457-4607 上，避开东侧木牌(4649)
+        var prop = new Sprite2D
+        {
+            Texture = tex,
+            Centered = false,
+            ZIndex = 1,
+            Position = new Vector2(cx - bw * 0.5f, GroundY + 10f - bh),
+            Scale = new Vector2(bw / sz.X, bh / sz.Y),
+            Modulate = new Color(0.98f, 0.97f, 0.95f, 1f),   // 略降亮，压住生成图边缘纸白
+        };
+        _game.AddChild(prop);
     }
 
     private void AddHouse(string id, float x, string tex, float w, bool enterable, float lift, float sink = 0f)
@@ -1951,7 +1988,10 @@ public partial class N918Level : Node2D
     {
         if (!PlayerAlive || _ended || !_started) return;
 
-        var origin = e.Position + new Vector2(-46, -66);
+        // v4.01: 弹道起点改用敌兵自身举枪立绘的枪口锚点（与画面枪管尖一致）。
+        // 以前硬编码 Position+(-46,-66) 是从身体侧面固定点射出，蹲/趴时枪口变高也不跟着变，
+        // 读起来"枪没抬、子弹却从腰里飞出"。MuzzleWorld() 在世界坐标，与 to/特效同空间。
+        var origin = e._fig != null ? e._fig.MuzzleWorld() : e.Position + new Vector2(-46, -66);
         Vector2 to = _player.GlobalPosition + new Vector2(0, -38);
         bool crouching = Input.IsActionPressed("crouch") && _player.IsOnFloor();
         bool cover = PlayerInCover();
@@ -3756,9 +3796,17 @@ public partial class N918Level : Node2D
             // 画上翘的焦黑轨头。贴图缺失时自动走带笔触的程序化兜底。
             MangaSceneArt.RailRun(this, StartX, endX, railY, InGap);
 
-            // 炸断口两端：翻起道砟 + 扭曲翻卷轨头 + 焦黑爆破痕（v3.72b 强化炸断感）
-            MangaPropArt.TornRailEnd(this, breakL, railY, -1f, 19310918u);
-            MangaPropArt.TornRailEnd(this, breakR, railY, 1f, 19310919u);
+            // v4.01: 旧的程序化焦黑轨头 MangaPropArt.TornRailEnd 已移除（粗墨描边漫画原语，
+            // 与全关水墨淡彩不同笔）。柳条湖断轨口改由独立前景节点 AddRailBlastProp() 贴
+            // rail_blast_wash.png（同源水墨生成图）——那里 z 序在房子之上、士兵之下，
+            // 不再被据点建筑/沙袋整块盖住。两侧仍由 InBreak 让平铺铁轨自然断开。
+            // 贴图缺失兜底仍画程序化断轨头，避免断口空洞：
+            _railBlastWashTex ??= GD.Load<Texture2D>("res://assets/art/props/rail_blast_wash.png");
+            if (_railBlastWashTex == null)
+            {
+                MangaPropArt.TornRailEnd(this, breakL, railY, -1f, 19310918u);
+                MangaPropArt.TornRailEnd(this, breakR, railY, 1f, 19310919u);
+            }
 
             // v3.72b：断口 / 弹坑缺口内补散落道砟 + 焦痕，避免缺口太干净像「一刀切」
             for (float gx = StartX; gx < endX; gx += 19f)
@@ -3777,6 +3825,7 @@ public partial class N918Level : Node2D
         }
 
         private Texture2D _craterTex;
+        private Texture2D _railBlastWashTex;   // v4.01: 柳条湖断轨口钢笔淡彩生成贴图
 
         private void DrawCraters()
         {
@@ -4847,7 +4896,9 @@ public partial class N918EnemySoldier : Node2D, ISkirmishFoe
             else if (_distractCd <= 0f)
             {
                 _distractCd = SkirmishRules.EnemyDistractInterval;
-                _level.BattleShot(Position + new Vector2(-30f, -66f),
+                // v4.01: 从自身举枪枪口出弹，不再用身体侧面硬编码偏移
+                var muzzle = _fig != null ? _fig.MuzzleWorld() : Position + new Vector2(-30f, -66f);
+                _level.BattleShot(muzzle,
                     allyNode.Position + new Vector2(0f, -60f), false);
                 if (GD.Randf() < SkirmishRules.EnemyHitChance)
                     ally.ApplySkirmishDamage(SkirmishRules.RifleDamage, false);
