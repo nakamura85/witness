@@ -383,8 +383,11 @@ public partial class N918Level : Node2D
             HouseWidthForWall("radio_station", WallH), true, 0f);
         // v4.05: 南满铁路火车站——宽度 236→300：用户反馈 236 相比沿线民居像「迷你小屋」，
         // 300 才与完整民居/通信据点同一体量。车站仍在铁轨东端尽头，铁轨末端收到站前
-        // 西缘石基前(4810)，不再从石基下横穿。地标建筑不可进入、不冒炊烟。
-        AddHouse("station", 4956f, "train_station", 300f, false, 0f);
+        // 西缘石基(4790)——铁轨末端 4810 伸进石基下方 20px，「铁路从车站开始」自然收头。
+        // 注意 EnterableHouse 是【左锚定】绘制（Rect2 从节点 x 向右铺 _w 宽），
+        // 所以 4790 是车站西墙：之前 4956 会让西墙到铁轨末端之间裸出 146px 空地，
+        // 里程碑 4860 孤零零插在空地上——正是用户指出的「车站跟铁轨距离太远」。
+        AddHouse("station", 4790f, "train_station", 300f, false, 0f);
     }
 
     /// <summary>
@@ -1200,8 +1203,8 @@ public partial class N918Level : Node2D
         float trauma = _shake * _shake;
         float sPhase = _elapsed * 30f;
         var off = new Vector2(
-            Mathf.Sin(sPhase) * trauma * 42f,
-            Mathf.Cos(sPhase * 1.3f) * trauma * 30f);
+            Mathf.Sin(sPhase) * trauma * 26f,
+            Mathf.Cos(sPhase * 1.3f) * trauma * 16f);
         _cam.Offset = off;
 
         // 玩家的影子钉在地面：跳得越高越小越淡，人不会显得脱离地面
@@ -1409,11 +1412,11 @@ public partial class N918Level : Node2D
             else if (PlayerAlive)
             {
                 // 敌兵不会让你永远缩着：定时掷木柄手榴弹逼你挪窝
-                if (_enemyNadeTimer < 0f) _enemyNadeTimer = (float)GD.RandRange(6.0, 10.0);
+                if (_enemyNadeTimer < 0f) _enemyNadeTimer = (float)GD.RandRange(9.0, 15.0);
                 _enemyNadeTimer -= f;
                 if (_enemyNadeTimer <= 0f)
                 {
-                    _enemyNadeTimer = (float)GD.RandRange(8.0, 13.0);
+                    _enemyNadeTimer = (float)GD.RandRange(12.0, 18.0);
                     EnemyThrowGrenade();
                 }
             }
@@ -1590,7 +1593,7 @@ public partial class N918Level : Node2D
     private void Explode(Vector2 at)
     {
         Artillery(0.65f);
-        Shake(0.9f);
+        Shake(0.42f);
         _fx.Puff(at, 30f);
         _fx.Puff(at + new Vector2(-24f, 8f), 22f);
         _fx.Puff(new Vector2(at.X, GroundY - 4f), 26f);
@@ -2031,7 +2034,7 @@ public partial class N918Level : Node2D
         // v3.91：对齐江桥关卡 v3.58 的「无全屏闪」原则——爆炸不再叠加 _flashA（全屏暖罩），
         // 只在 v3.51 已降到的强度内保留 Shake 体感，避免任何「一闪」被误读成屏幕故障。
         // 玩家中弹的 0.15 微闪（OnPlayerHit）仍保留作为受伤反馈，不受此改动影响。
-        Shake(0.45f * strength + 0.1f);
+        Shake(0.28f * strength + 0.05f);
         // 远处的雪雾
         _snow.Burst();
     }
@@ -3903,7 +3906,15 @@ public partial class N918Level : Node2D
             if (_kilometerTex != null)
             {
                 for (float x = 520f; x < WorldW; x += 620f)
+                {
+                    // v4.06: 里程碑落在任何房屋占地内就跳过——之前 4860 那根正好插在
+                    // 站房(4790..5090)前的空地上，读成「孤零零一根白柱」
+                    bool insideHouse = false;
+                    foreach (var (hx, hw) in N918Level._houseRects)
+                        if (x > hx - 30f && x < hx + hw + 30f) { insideHouse = true; break; }
+                    if (insideHouse) continue;
                     DrawTextureRect(_kilometerTex, new Rect2(x, GroundY + 12f, 24f, 46f), false);
+                }
             }
             else
             {
@@ -3916,9 +3927,10 @@ public partial class N918Level : Node2D
             // v4.02：板身贴图重绘为同源钢笔淡彩水墨——毛笔手绘「柳条湖」+ 边角弹孔战损。
             // 文字与战损已烘进贴图，删掉旧的程序化印刷字（ThemeDB.DrawString）与穿字弹孔/斜裂，
             // 彻底消除「字被涂改」的怪相；贴图自带细墨框，不再叠程序化硬边黑框。
-            // v4.03: 立柱右移 22px（+42→+64），与断轨残骸右缘(约4627)拉开距离，
-            // 消除立柱底部和残骸/铁轨挤在一起的 overlap；板身随之右移不压断口。
-            float bx = LiutiaohuBreakX + LiutiaohuBreakW + 64f;
+            // v4.06: 木牌挪到车站旁边（用户要求「牌子应该也在车站那边」）——
+            // 站房西墙 4790，木牌立柱 4700、板面 4634-4766：西距断口(4607) 27px，
+            // 东距站房西墙 24px，立在铁轨进站的站前位置，与车站构成一组地标。
+            float bx = 4700f;
             var woodShade = new Color(0.42f, 0.28f, 0.15f, 0.96f);
             // 立柱（加高到板顶以上，避免「板浮空」）
             DrawLine(new Vector2(bx, GroundY + 2f), new Vector2(bx, GroundY - 96f), wood, 6f, false);

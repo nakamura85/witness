@@ -21,6 +21,12 @@ config/icon="res://icon.svg"
 Loc="*res://scripts/Loc.cs"
 GameState="*res://scripts/GameState.cs"
 
+[physics]
+
+; v4.06: 物理插值——CharacterBody2D（玩家/敌兵）在物理帧(60Hz)之间做渲染插值，
+; 消除移动/镜头在帧率波动时的步进抖动（用户反馈「抖动、不流畅」）。
+common/physics_interpolation=true
+
 [display]
 
 window/size/viewport_width=1280

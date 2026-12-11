@@ -1216,8 +1216,8 @@ public partial class JiangqiaoLevel : Node2D
         float trauma = _shake * _shake;
         float sPhase = _elapsed * 30f;
         var off = new Vector2(
-            Mathf.Sin(sPhase) * trauma * 42f,
-            Mathf.Cos(sPhase * 1.3f) * trauma * 30f);
+            Mathf.Sin(sPhase) * trauma * 26f,
+            Mathf.Cos(sPhase * 1.3f) * trauma * 16f);
         _cam.Offset = off;
 
         // 玩家的影子钉在地面：跳得越高越小越淡，人不会显得脱离地面
@@ -1480,11 +1480,11 @@ public partial class JiangqiaoLevel : Node2D
             else if (PlayerAlive)
             {
                 // 敌兵不会让你永远缩着：定时掷木柄手榴弹逼你挪窝
-                if (_enemyNadeTimer < 0f) _enemyNadeTimer = (float)GD.RandRange(6.0, 10.0);
+                if (_enemyNadeTimer < 0f) _enemyNadeTimer = (float)GD.RandRange(9.0, 15.0);
                 _enemyNadeTimer -= f;
                 if (_enemyNadeTimer <= 0f)
                 {
-                    _enemyNadeTimer = (float)GD.RandRange(8.0, 13.0);
+                    _enemyNadeTimer = (float)GD.RandRange(12.0, 18.0);
                     EnemyThrowGrenade();
                 }
             }
@@ -1633,7 +1633,7 @@ public partial class JiangqiaoLevel : Node2D
     private void Explode(Vector2 at, bool fromPlayer = false)
     {
         Artillery(0.65f);
-        Shake(0.9f);
+        Shake(0.42f);
         // v3.59: 成层爆炸——暖核一闪、灰烟上升、雪泥碎屑抛物线、雪雾扩散环
         // （BlastFx），贴地底雪再补一蓬白 puff。全部圆形/粒子，无矩形。
         _game.AddChild(new BlastFx { Position = at });
@@ -2110,7 +2110,7 @@ public partial class JiangqiaoLevel : Node2D
         // no physical case for repainting the whole screen anyway. The hit is
         // carried by the camera jolt + snow wave alone; _flash stays reserved
         // for the player being hurt.
-        Shake(0.45f * strength + 0.1f);
+        Shake(0.28f * strength + 0.05f);
         // 远处的雪雾
         _snow.Burst();
     }

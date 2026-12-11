@@ -344,6 +344,10 @@ public partial class SpriteActor : Node2D
         _wasGrounded = groundedNow;
         if (_landT > 0f) _landT = Mathf.Max(0f, _landT - f * 5.5f);
 
+        // v4.06: 瞄准强度平滑——举枪/收枪的上身姿态渐入渐出，不再瞬间前倾
+        _aimSmooth = Mathf.Lerp(_aimSmooth, Aim, 1f - Mathf.Exp(-f * 12f));
+        if (_aimSmooth < 0.004f) _aimSmooth = 0f;
+
         bool air = Airborne || !Grounded;
         bool low = Crouched || Prone;
         bool standingWalk = !air && !Vaulting && !low && (Moving || Speed > 2f);
@@ -553,12 +557,14 @@ public partial class SpriteActor : Node2D
             torsoY += Mathf.Sin(Godot.Time.GetTicksMsec() / 480f) * 0.7f; // 站立呼吸
         }
 
-        if (Aim > 0.5f && !air && !Prone)
+        if (_aimSmooth > 0.05f && !air && !Prone)
         {
-            torsoRot += 0.16f * Facing;   // 持枪瞄准：上身前倾把枪线压平
-            torsoY += 2.5f;               // 微沉：枪托抵肩更稳
+            // v4.06: 持枪瞄准姿态按 _aimSmooth 渐入渐出——举枪时上身平滑前倾，
+            // 收枪时平滑回正，不再「啪」地一下换重心（用户反馈射击不流畅）。
+            torsoRot += 0.16f * _aimSmooth * Facing;   // 持枪瞄准：上身前倾把枪线压平
+            torsoY += 2.5f * _aimSmooth;               // 微沉：枪托抵肩更稳
             // v3.62: 俯仰跟鼠标——瞄高处人枪微抬，瞄低处微压（±约 9°）
-            torsoRot += AimPitch * 0.16f * Facing;
+            torsoRot += AimPitch * 0.16f * _aimSmooth * Facing;
         }
         if (Recoil > 0f)
         {
