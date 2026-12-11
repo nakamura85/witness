@@ -95,7 +95,7 @@ public partial class CaptureN918 : Node
         {
             GD.Print("CAPTURE_N918 stage5 -> shot radio station exterior");
             SaveShot("n918_04_radio_station.png");
-            FreezeAt(4540f);          // v4.01: 断轨口(4532)正上方机位，让被炸铁轨贴图居中可见
+            FreezeAt(4740f);          // v4.04: 断轨口(4532)+木牌(4671)+东端车站(4956)同框，便于验收铁路终点布局
             _frozeAt = _t;
             _stage = 6;
         }

@@ -381,10 +381,11 @@ public partial class N918Level : Node2D
         // 不再引用江桥的坐标说明。它是通关关键机位，只给 ±18 微错落。
         AddHouse("comm", 4250f + hr.RandfRange(-18f, 18f), "radio_station",
             HouseWidthForWall("radio_station", WallH), true, 0f);
-        // v4.01: 南满铁路火车站——立在铁轨延伸进画面的一端（断轨口以东的开阔地），
-        // 符合 1931 年柳条湖—北大营段的日式砖木小站史实形制；地标建筑不可进入、不冒炊烟。
-        // 固定 x 不参与随机，保证每局都在铁轨尽头同一位置，读感稳定。
-        AddHouse("station", 4850f, "train_station", 300f, false, 0f);
+        // v4.04: 南满铁路火车站——从铁轨中段(4850)移到铁轨东端尽头(WorldW=5200 内)，
+        // 让用户指出的「车站骑在铁轨中间、铁轨从地基下横穿」彻底消失：车站现在立在
+        // 铁轨终点，铁轨到站西墙前收尾。同时把宽度 300→236，对齐沿线民居体量，
+        // 不再压过整个画面。地标建筑不可进入、不冒炊烟；固定 x 保证读感稳定。
+        AddHouse("station", 4956f, "train_station", 236f, false, 0f);
     }
 
     /// <summary>
@@ -3771,7 +3772,10 @@ public partial class N918Level : Node2D
             // 只从类车站的通信据点(comm@4250)附近进场，民宅门前不再有轨横穿；
             // 柳条湖炸断口(4457)在开阔地收口，虏道工小屋/民居群都在铁轨之前。
             const float StartX = 3900f;
-            float endX = WorldW + 40f;
+            // v4.04: 车站移到铁轨东端尽头(4956, 宽 236)后，铁轨不再铺到关卡边界外，
+            // 收尾在车站石基贴地处(5032)：末端藏进地基、形成「铁路进站」自然消失，
+            // 既不从车站另一侧穿出，也不留突兀的平切断头。
+            float endX = 5032f;
             float breakL = LiutiaohuBreakX;
             float breakR = LiutiaohuBreakX + LiutiaohuBreakW;
 
