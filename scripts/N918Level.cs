@@ -656,17 +656,20 @@ public partial class N918Level : Node2D
         var tex = GD.Load<Texture2D>("res://assets/art/props/rail_blast_wash.png");
         if (tex == null) return;
         var sz = tex.GetSize();
-        float bw = 280f;
-        float bh = bw * sz.Y / sz.X;
-        float cx = 4480f;                                   // 断轨口 4457-4607 上，避开东侧木牌(4649)
+        // v4.03: 新图是纯断口特写（两断头+焦土，420x410），只铺进缺口 4457-4607。
+        // bw 从 280 收到 190：旧图太宽、左缘伸到 4340 压住缺口西侧完好铁轨（overlap 根因）。
+        // 断口特写含完整铁轨纵向厚度，等比缩放会过高突出，故独立压高到 ~104px 贴地。
+        float bw = 190f;
+        float bh = 104f;
+        float cx = 4532f;                                   // 缺口 4457-4607 正中，不再偏西 4480
         var prop = new Sprite2D
         {
             Texture = tex,
             Centered = false,
             ZIndex = 1,
-            Position = new Vector2(cx - bw * 0.5f, GroundY + 10f - bh),
+            Position = new Vector2(cx - bw * 0.5f, GroundY + 6f - bh),
             Scale = new Vector2(bw / sz.X, bh / sz.Y),
-            Modulate = new Color(1f, 1f, 1f, 1f),   // v4.02 纸白已抠净，保留水墨原色
+            Modulate = new Color(1f, 1f, 1f, 1f),   // 纸白已抠净，保留水墨原色
         };
         _game.AddChild(prop);
     }
@@ -3910,11 +3913,13 @@ public partial class N918Level : Node2D
             // v4.02：板身贴图重绘为同源钢笔淡彩水墨——毛笔手绘「柳条湖」+ 边角弹孔战损。
             // 文字与战损已烘进贴图，删掉旧的程序化印刷字（ThemeDB.DrawString）与穿字弹孔/斜裂，
             // 彻底消除「字被涂改」的怪相；贴图自带细墨框，不再叠程序化硬边黑框。
-            float bx = LiutiaohuBreakX + LiutiaohuBreakW + 42f;
+            // v4.03: 立柱右移 22px（+42→+64），与断轨残骸右缘(约4627)拉开距离，
+            // 消除立柱底部和残骸/铁轨挤在一起的 overlap；板身随之右移不压断口。
+            float bx = LiutiaohuBreakX + LiutiaohuBreakW + 64f;
             var woodShade = new Color(0.42f, 0.28f, 0.15f, 0.96f);
             // 立柱（加高到板顶以上，避免「板浮空」）
-            DrawLine(new Vector2(bx, GroundY + 4f), new Vector2(bx, GroundY - 96f), wood, 6f, false);
-            DrawLine(new Vector2(bx - 2f, GroundY + 2f), new Vector2(bx - 2f, GroundY - 94f), woodShade, 2f, false);
+            DrawLine(new Vector2(bx, GroundY + 2f), new Vector2(bx, GroundY - 96f), wood, 6f, false);
+            DrawLine(new Vector2(bx - 2f, GroundY + 1f), new Vector2(bx - 2f, GroundY - 94f), woodShade, 2f, false);
             // v4.02：新贴图 922x364（约 2.53:1），按原视觉宽度铺满，高度随比例微调。
             var signRect = new Rect2(bx - 70f, GroundY - 100f, 140f, 55f);
             _signWoodTex ??= GD.Load<Texture2D>("res://assets/art/props/liutiaohu_sign_wood.png");
