@@ -128,7 +128,9 @@ public partial class WeaponPickup : Node2D
         DrawTextureRect(_rifleTex, new Rect2(buttX, -bodyH * 0.55f, bodyLen, bodyH), false, tint);
 
         // frost crust on broken guns, kena the cold hard
-        if (Condition == Kind.Broken)
+        // v4.13: autumn dirt level has no frost - the pale-blue crust line on
+        // a broken rifle in the dry field read as an unexplained white streak.
+        if (Condition == Kind.Broken && !EnterableHouse.AutumnSeason)
         {
             DrawLine(new Vector2(-6f, -4.6f), new Vector2(14f, -3.4f),
                 new Color(0.88f, 0.92f, 0.95f, 0.7f), 2.0f, true);
@@ -137,7 +139,11 @@ public partial class WeaponPickup : Node2D
         // thin settled-snow band along the body: soft falloff blob squashed
         // into a line, placed by hand because DrawSetTransform replaces the
         // whole transform, then back onto the rifle's own transform
+        // v4.13: autumn buries it in dust, not snow.
         {
+            var bandCol = EnterableHouse.AutumnSeason
+                ? new Color(0.58f, 0.51f, 0.35f, 0.38f)
+                : new Color(0.84f, 0.87f, 0.88f, 0.42f);
             var bandLocal = new Vector2(-2f, 3.2f);
             var bandScaled = new Vector2(bandLocal.X * sgn, bandLocal.Y * sc);
             var bandOffset = bandScaled.Rotated(rot);
@@ -145,7 +151,7 @@ public partial class WeaponPickup : Node2D
                 new Vector2(ox, groundY + sinkDy) + bandOffset,
                 rot,
                 new Vector2(sgn * 1.5f, sc * 0.16f));
-            DrawTextureRect(SoftSnow.Blob(new Color(0.84f, 0.87f, 0.88f), 0.42f),
+            DrawTextureRect(SoftSnow.Blob(bandCol, bandCol.A),
                 new Rect2(-20f, -20f, 40f, 40f), false);
             DrawSetTransform(new Vector2(ox, groundY + sinkDy), rot, new Vector2(sgn, sc));
         }
@@ -212,6 +218,14 @@ public partial class WeaponPickup : Node2D
             Vector2 MuzzleWorld = origin + new Vector2(tipX * sgn * sc, 0f).Rotated(rot);
 
             const int steps = 5;
+            // v4.13: autumn buries in dust tones instead of snow tones
+            // (same split as CorpseActor's dropped rifle).
+            var buttCol = EnterableHouse.AutumnSeason
+                ? new Color(0.56f, 0.50f, 0.34f) : new Color(0.76f, 0.78f, 0.78f);
+            var muzCol = EnterableHouse.AutumnSeason
+                ? new Color(0.62f, 0.56f, 0.38f) : new Color(0.82f, 0.84f, 0.84f);
+            var crestCol = EnterableHouse.AutumnSeason
+                ? new Color(0.60f, 0.53f, 0.36f) : new Color(0.84f, 0.87f, 0.88f);
             for (int k = 0; k < steps; k++)
             {
                 float t = k / (steps - 1f);
@@ -222,17 +236,17 @@ public partial class WeaponPickup : Node2D
                 float shrink = 1f - t * 0.45f;
                 float h = Mathf.Lerp(0.50f, 0.22f, t);
                 float a = Mathf.Lerp(0.55f, 0.26f, t);
-                float tone = Mathf.Lerp(0.76f, 0.82f, t);
+                var tone = buttCol.Lerp(muzCol, t);
                 DrawSetTransform(new Vector2(p.X, p.Y + coverPx * 0.22f), 0,
                     new Vector2(0.95f * shrink, h));
-                DrawTextureRect(SoftSnow.Blob(new Color(tone, tone * 1.02f, tone * 1.02f), a),
+                DrawTextureRect(SoftSnow.Blob(new Color(tone.R, tone.G, tone.B), a),
                     new Rect2(-20f, -20f, 40f, 40f), false);
             }
             // lit crest along the top of the drift
             Vector2 crest = ButtWorld.Lerp(MuzzleWorld, coverFrac * 0.45f);
             DrawSetTransform(new Vector2(crest.X, crest.Y - coverPx * 0.18f), 0,
                 new Vector2(0.85f, 0.20f));
-            DrawTextureRect(SoftSnow.Blob(new Color(0.84f, 0.87f, 0.88f), 0.34f),
+            DrawTextureRect(SoftSnow.Blob(new Color(crestCol.R, crestCol.G, crestCol.B), 0.34f),
                 new Rect2(-20f, -20f, 40f, 40f), false);
             DrawSetTransform(Vector2.Zero, 0, Vector2.One);
         }

@@ -3456,8 +3456,9 @@ public partial class N918Level : Node2D
             // 历史上没有嫩江江桥、没有桥墩桥台、也没有冰封江面。
             // 旧版把江桥关卡整份复制过来，连 bridge_autumn.png 桁架桥一起
             // 搬进柳条湖，玩家指出这是「画蛇添足」且两关长得一模一样。
-            // 这里改成柳条湖爆破点的旱地（焦土 + 翻起道砟），桥相关绘制全部移除。
-            DrawLiutiaohuBlastGround();
+            // 这里改成柳条湖爆破点的旱地。v4.13: 焦土堆/断轨特写已删（轨从车站
+            // 起铺后这里没有轨，悬空的焦土堆+断轨+枕木全部失去语义，见 DrawRailway），
+            // 爆破点语义由 3780 的水彩弹坑贴图承担。
             // 南满铁路：贯穿全场，中段留一个被炸断的缺口（柳条湖事件核心史实）。
             DrawRailway();
             DrawSupplyCart();
@@ -3514,9 +3515,14 @@ public partial class N918Level : Node2D
         }
 
         /// <summary>
-        /// 一整片野地的底色：沿地面线铺连续起伏的枯草绿水彩带。
+        /// 一整片野地的底色：沿地面线铺连续起伏的枯草水彩带。
         /// v3.64 只画细线草丛，在 1280×720 下几乎看不见，读起来还是
         /// 「一颗两颗草」；这里用逐段凸四边形叠三层水彩色，形成连续草面。
+        /// v4.13: 旧三层是绿灰 (0.50,0.51,0.30)/(0.40,0.45,0.25)，三层叠加
+        /// 后在旱地里读成一块突兀的灰绿色地面（用户：「地面很明显有两种
+        /// 颜色，我要求的是真实性」），下缘还垂到前景地面线下 48px+。
+        /// 改为枯草黄域三档，全部落在地面土色家族里；下缘收到地面线下
+        /// 22px 内，草地只在地平线附近起伏。
         /// </summary>
         private void DrawMeadowBand(float x, float w, RandomNumberGenerator rng)
         {
@@ -3530,14 +3536,14 @@ public partial class N918Level : Node2D
                 float gy = GroundY - Mathf.Sin(px * 0.008f) * 2.2f
                                   - Mathf.Sin(px * 0.031f) * 1.1f;
                 top[i] = new Vector2(px, gy - 16f - rng.RandfRange(0f, 10f));
-                bottom[i] = new Vector2(px, gy + 48f + rng.RandfRange(0f, 18f));
+                bottom[i] = new Vector2(px, gy + 14f + rng.RandfRange(0f, 8f));
             }
             // 逐段凸四边形填充，避免非凸多边形触发 triangulation failed
             for (int layer = 0; layer < 3; layer++)
             {
-                var col = layer == 0 ? new Color(0.50f, 0.51f, 0.30f, 0.22f)
-                        : layer == 1 ? new Color(0.40f, 0.45f, 0.25f, 0.20f)
-                                     : new Color(0.62f, 0.56f, 0.33f, 0.16f);
+                var col = layer == 0 ? new Color(0.56f, 0.50f, 0.30f, 0.16f)
+                        : layer == 1 ? new Color(0.50f, 0.45f, 0.27f, 0.15f)
+                                     : new Color(0.62f, 0.56f, 0.33f, 0.14f);
                 float dy = layer * 3f;
                 for (int i = 0; i < N - 1; i++)
                     DrawColoredPolygon(new[]
@@ -3556,9 +3562,11 @@ public partial class N918Level : Node2D
             float sy = GroundY - Mathf.Sin(x * 0.008f) * 2.2f - Mathf.Sin(x * 0.031f) * 1.1f;
             int blades = 4 + (int)(rng.Randf() * 4f);
             float h = 14f + rng.Randf() * 20f;
-            var col = new Color(0.49f + rng.Randf() * 0.12f,
-                                0.50f + rng.Randf() * 0.10f,
-                                0.29f + rng.Randf() * 0.09f, 0.86f);
+            // v4.13: 枯草黄域（旧 0.49-0.61/0.50-0.60/0.29-0.38 偏绿，草叶在
+            // 旱地里一丛丛发绿）——初秋柳条湖的草是半枯的。
+            var col = new Color(0.52f + rng.Randf() * 0.10f,
+                                0.47f + rng.Randf() * 0.07f,
+                                0.28f + rng.Randf() * 0.07f, 0.86f);
             for (int b = 0; b < blades; b++)
             {
                 float dx = (b - (blades - 1) * 0.5f) * (2.0f + rng.Randf() * 1.5f);
@@ -3580,8 +3588,10 @@ public partial class N918Level : Node2D
             else if (pick < 0.17f)
             {
                 // 小白花 / 枯花头
+                // v4.13: 亮白圆点在旱地里读成白色碎屑斑块（用户点名白斑），
+                // 改成暗一档的枯花头色。
                 DrawCircle(new Vector2(x + 3f, sy - h - 3f), 2.2f,
-                    new Color(0.82f, 0.79f, 0.64f, 0.80f));
+                    new Color(0.68f, 0.62f, 0.45f, 0.70f));
             }
         }
 
@@ -3598,71 +3608,18 @@ public partial class N918Level : Node2D
                     sy + 3f + Mathf.Sin(t * Mathf.Tau) * (2f + rng.Randf() * 3f)));
             }
             DrawColoredPolygon(patch.ToArray(), new Color(0.50f, 0.44f, 0.30f, 0.26f));
-            if (rng.Randf() < 0.45f)
-            {
-                // v4.11: 石块 4~9px/α0.85 → 3~6px/α0.60——用户实机截图里
-                // 灰白色圆球散了一地（「零零碎碎的东西」），压暗压小融进地面。
-                float rw = 3f + rng.Randf() * 3f;
-                var rock = new List<Vector2>();
-                for (int s = 0; s <= 8; s++)
-                {
-                    float a = Mathf.Tau * s / 8f;
-                    rock.Add(new Vector2(x + Mathf.Cos(a) * rw,
-                        sy - rw * 0.5f + Mathf.Sin(a) * rw * 0.5f));
-                }
-                DrawColoredPolygon(rock.ToArray(), new Color(0.54f, 0.53f, 0.55f, 0.60f));
-            }
+            // v4.13: 石头绘制删除。v4.11 压到 3~6px/α0.60 后实机里仍是一颗颗
+            // 正圆灰珠（0.54 纯灰在土黄地上对比太高，用户：「跟游戏风格生成的
+            // 方式都不同，格格不入」）。地面质感交给 ground_wash 水墨贴图 +
+            // 土斑，不再撒石子。
         }
 
-        /// <summary>
-        /// v3.66 · 柳条湖爆破点的旱地。
-        /// 旧版这里画的是「桥下冰封江面」（iceL=4436..iceR=5244），是江桥关卡
-        /// 的复制残留；九一八现场没有嫩江，也没有桥。现在改成一块被炸翻的
-        /// 土黄色路基：三档平涂 + 粗墨边 + 硬边碎枕木，全是漫画风，不做羽化水彩。
-        /// </summary>
-        private void DrawLiutiaohuBlastGround()
-        {
-            float l = LiutiaohuBreakX - 150f;
-            float r = LiutiaohuBreakX + LiutiaohuBreakW + 150f;
-            // v4.08: 铁轨后置到纵深画层（见 DrawRailway），被炸翻的
-            // 路基跟着上去——炸的是铁轨，不是玩家脚下的前景地面。
-            // v4.10: 跟随 railY=GroundY-58，碎土全部收在地面线以上。
-            float y = GroundY - 58f;
-
-            // v4.12: 重做——旧版是硬边 PenStroke 六边形「翻起路基」+ 硬边焦坑
-            // + 7 块四处乱飞的枕木碎，实机里读成【一块平放的黑地毯】+ 满地
-            // 散落的木条（用户截图点名）。现在改成有体积的焦土堆：
-            // 三层软边土色 blob（外圈浮土 → 中层翻土 → 内芯焦黑），
-            // 断轨残骸贴图(DrawRailway 内绘制)坐在堆顶，2 块半埋枕木
-            // 斜插在堆脚——不再有平毯和飞散木条。
-            float cx = (l + r) * 0.5f;
-            float moundW = r - l;             // 300
-            // 外圈：翻起的浮土（比地面深一档，软边无轮廓）
-            DrawSetTransform(new Vector2(cx, y + 22f), 0, new Vector2(moundW / 40f, 0.75f));
-            DrawTextureRect(N918SoftSnow.Blob(new Color(0.45f, 0.38f, 0.26f), 0.55f),
-                new Rect2(-20f, -20f, 40f, 40f), false);
-            DrawSetTransform(Vector2.Zero, 0, Vector2.One);
-            // 中层：翻起的湿土
-            DrawSetTransform(new Vector2(cx, y + 18f), 0, new Vector2(moundW * 0.72f / 40f, 0.62f));
-            DrawTextureRect(N918SoftSnow.Blob(new Color(0.34f, 0.28f, 0.19f), 0.7f),
-                new Rect2(-20f, -20f, 40f, 40f), false);
-            DrawSetTransform(Vector2.Zero, 0, Vector2.One);
-            // 内芯：焦黑（残骸正下方，承接贴图里的焦土）
-            DrawSetTransform(new Vector2(cx, y + 14f), 0, new Vector2(moundW * 0.46f / 40f, 0.5f));
-            DrawTextureRect(N918SoftSnow.Blob(MangaPropArt.CharredWood, 0.75f),
-                new Rect2(-20f, -20f, 40f, 40f), false);
-            DrawSetTransform(Vector2.Zero, 0, Vector2.One);
-
-            // 2 块半埋枕木：斜插在堆脚两侧（一半埋进土里，不再乱飞）
-            foreach (var (px, rot) in new[] { (cx - 92f, -0.22f), (cx + 96f, 0.18f) })
-            {
-                DrawSetTransform(new Vector2(px, y + 24f), rot, Vector2.One);
-                InkStyle.InkRect(this, new Rect2(-16f, -5f, 32f, 10f),
-                    MangaPropArt.SleeperBase, InkStyle.InkColor, 1.4f);
-                DrawRect(new Rect2(-15f, -1f, 30f, 5f), MangaPropArt.SleeperShadow);
-                DrawSetTransform(Vector2.Zero, 0, Vector2.One);
-            }
-        }
+        // v4.13: DrawLiutiaohuBlastGround 整个方法删除。它把 Blob 软边纹理
+        // 放大 7.5 倍当焦土堆画在 GroundY-58——内部水墨颗粒放大成大块深色
+        // 圆斑（用户：「跟游戏风格生成的方式都不同，格格不入」），堆底悬在
+        // 前景地面线上方（「漂浮在空中」），两侧的半埋枕木同样悬空（「两块
+        // 棕色方块漂浮」）。轨从车站起铺后爆破点没有轨，断轨/枕木全失语义。
+        // 爆破点现场由 3780 水彩弹坑（DrawCraters）承担。
 
         /// <summary>
         /// v3.8 dressing at every rail break: scorch on the ballast, twisted
@@ -3895,27 +3852,12 @@ public partial class N918Level : Node2D
 
             bool InGap(float x) => InBreak(x) || OnRailCrater(x) || NearRailDmg(x, 9f);
 
-            // v4.11: 断轨残骸特写改画进 GroundArt 背景层（RailRun 之前）——
-            // 用户：「这个要放在火车站后面，不要感觉突然间从前面冒出来，放在
-            // 背后的那一层」。之前是 z=-9 独立节点画在轨平铺(GroundArt z=-10)
-            // 之前（前景一侧），大块碎裂金属压在道砟带上像前景浮出来的废墟；
-            // 现在跟轨同一层、先画（轨/道砟画上去后遮住搭边），彻底读成背景。
-            // 位置仍在爆破点 3985..4135：轨后置后这里没有连贯轨，残骸即
-            // 「被炸毁的轨遗留在原地」——路基翻起(煤焦土+枕木碎)之下的一堆断轨。
-            _railBlastWashTex ??= GD.Load<Texture2D>("res://assets/art/props/rail_blast_wash.png");
-            if (_railBlastWashTex != null)
-            {
-                float bw = 150f, bh = 90f;
-                float bcx = breakL + LiutiaohuBreakW * 0.5f;
-                DrawTextureRect(_railBlastWashTex,
-                    new Rect2(bcx - bw * 0.5f, GroundY - 54f - bh, bw, bh), false);
-            }
-            else
-            {
-                // 贴图缺失兜底：程序化断轨头，避免爆破点空洞（v4.01 起沿用）
-                MangaPropArt.TornRailEnd(this, breakL, railY, -1f, 19310918u);
-                MangaPropArt.TornRailEnd(this, breakR, railY, 1f, 19310919u);
-            }
+            // v4.13: 柳条湖断轨残骸特写整段删除。v4.11 起轨从车站(RailStartX
+            // 4704)起铺，爆破点 3985 一带已经没有轨经过——留着「被炸断的轨」
+            // 特写 + 焦土堆，用户指出「那个部分也没有铁轨，留在这边不会奇怪吗」，
+            // 且焦土堆用 Blob 软边纹理放大 7.5 倍画在 GroundY-58（悬空在前景
+            // 地面线上方），blob 内部水墨颗粒放大成大块深色圆斑、堆底不落地。
+            // 爆破点语义由 3780 的水彩弹坑贴图（DrawCraters）承担，现场干净。
 
             // v3.69：整段铁路换成手绘漫画风贴图平铺（道砟碎石 + 木纹枕木 +
             // 钢色轨条都是画出来的，不再是等距小矩形 + 笔直 DrawLine）。
@@ -3944,7 +3886,7 @@ public partial class N918Level : Node2D
         }
 
         private Texture2D _craterTex;
-        private Texture2D _railBlastWashTex;   // v4.01: 柳条湖断轨口钢笔淡彩生成贴图
+        // v4.13: _railBlastWashTex 字段随柳条湖断轨特写一起删除。
 
         private void DrawCraters()
         {

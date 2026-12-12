@@ -168,28 +168,11 @@ public partial class EnterableHouse : Node2D
         DrawTextureRect(SoftSnow.Blob(bankCol, 0.92f), new Rect2(-20f, -20f, 40f, 40f), false);
         DrawSetTransform(Vector2.Zero, 0, Vector2.One);
 
-        // scattered stones / rubble at the base: deterministic per house id,
-        // kept clear of the doorway so the entrance still reads.
-        int seed = (_id.GetHashCode() & 0x7fffffff);
-        float H(int n) => (float)Math.Abs((Math.Sin(n * 12.9898 + seed * 0.013) * 43758.5453) % 1);
-        var stoneCols = autumn
-            ? new[] { new Color(0.40f, 0.36f, 0.30f), new Color(0.54f, 0.49f, 0.42f) }
-            : new[] { new Color(0.46f, 0.48f, 0.52f), new Color(0.64f, 0.66f, 0.69f) };
-        int nStones = 4 + (seed % 4);
-        float doorCx = _w * DoorFx;
-        for (int i = 0; i < nStones; i++)
-        {
-            float sx = H(i * 7 + 1) * _w;
-            if (Math.Abs(sx - doorCx) < _w * 0.13f) continue;   // keep the doorway clear
-            float sr = 2.5f + H(i * 13 + 2) * 4f;
-            float sy = gl + 3f + H(i * 17 + 3) * 6f;
-            DrawCircle(new Vector2(sx + 1f, sy + 2f), sr * 0.9f, new Color(0.07f, 0.06f, 0.05f, 0.26f));
-            DrawCircle(new Vector2(sx, sy), sr, stoneCols[i % 2]);
-            DrawCircle(new Vector2(sx - sr * 0.3f, sy - sr * 0.3f), sr * 0.34f,
-                new Color(Mathf.Min(1f, stoneCols[i % 2].R * 1.28f),
-                          Mathf.Min(1f, stoneCols[i % 2].G * 1.28f),
-                          Mathf.Min(1f, stoneCols[i % 2].B * 1.28f)));
-        }
+        // v4.13: scattered base stones removed. The deterministic DrawCircle
+        // beads (2.5~6.5px + highlight dot) read as grey balls scattered on
+        // the wash-painted ground - same "programmatic circles vs pen-and-wash
+        // textures" clash as the field rocks. The soft earth swell above
+        // already breaks the hard texture cut and grounds the wall.
 
         // v3.47: the burned / skeletal / posts / ruined textures are full of
         // see-through gaps, mostly in their lower half. Through them the
