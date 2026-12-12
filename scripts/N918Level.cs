@@ -684,9 +684,10 @@ public partial class N918Level : Node2D
         var tex = GD.Load<Texture2D>("res://assets/art/props/rail_blast_wash.png");
         if (tex == null) return;
         var sz = tex.GetSize();
-        // v4.03: 新图是纯断口特写（两断头+焦土，420x410），只铺进缺口 4457-4607。
-        // v4.08: 172×104 → 150×90——后置纵深后按 0.87 缩小，与 railY=GroundY-26
-        // 的平铺轨同一透视；底边落在轨面下 4px，与路基衔接。
+        // v4.03: 新图是纯断口特写（两断头+焦土，420x410），只铺进缺口随断口常量走。
+        // v4.08: 172×104 → 150×90——后置纵深后按 0.87 缩小，与平铺轨同一透视。
+        // v4.10: railY GroundY-26→-58，底边从 GroundY-22 跟到 GroundY-54，
+        // 落在道砟带(railY-20..railY+32 = GroundY-78..-26)内、底边对齐带底。
         float bw = 150f;
         float bh = 90f;
         float cx = GroundArt.LiutiaohuBreakX + GroundArt.LiutiaohuBreakW * 0.5f;  // 缺口正中（v4.09 起随常量走）
@@ -695,7 +696,7 @@ public partial class N918Level : Node2D
             Texture = tex,
             Centered = false,
             ZIndex = -9,
-            Position = new Vector2(cx - bw * 0.5f, GroundY - 22f - bh),
+            Position = new Vector2(cx - bw * 0.5f, GroundY - 54f - bh),
             Scale = new Vector2(bw / sz.X, bh / sz.Y),
             Modulate = new Color(1f, 1f, 1f, 1f),   // 纸白已抠净，保留水墨原色
         };
@@ -3634,9 +3635,10 @@ public partial class N918Level : Node2D
         {
             float l = LiutiaohuBreakX - 150f;
             float r = LiutiaohuBreakX + LiutiaohuBreakW + 150f;
-            // v4.08: 铁轨后置到 GroundY-26 纵深层（见 DrawRailway），被炸翻的
+            // v4.08: 铁轨后置到纵深画层（见 DrawRailway），被炸翻的
             // 路基跟着上去——炸的是铁轨，不是玩家脚下的前景地面。
-            float y = GroundY - 26f;
+            // v4.10: 跟随 railY=GroundY-58，碎土全部收在地面线以上。
+            float y = GroundY - 58f;
 
             // 翻起的路基：硬边平涂 + 3px 粗墨边
             InkStyle.PenStroke(this, new[]
@@ -3867,7 +3869,15 @@ public partial class N918Level : Node2D
             // 再被据点盖住，从据点尾(4640..4655)与车站(4710)之间重新露出，
             // 穿站体背后直到世界东缘。
             const float StartX = 3940f;
-            float railY = GroundY - 26f;
+            // v4.10: railY GroundY-26 → **GroundY-58**。RailTile 的 tile 从 railY-20
+            // 铺到 railY+32、接地阴影画到 railY+56——railY=-26 时道砟带底边
+            // (GroundY+6)与阴影(GroundY+23~30)都溢过地面线，在据点/车站之间的
+            // 空隙里没有任何房子遮挡，看起来就像铁轨铺在玩家脚下的前景
+            // （用户再次反馈「铁轨要在火车站贴图后面一层，不是前面」）。
+            // railY=-58 后：道砟带 GroundY-78..-26、阴影 -9..-2，全部收在
+            // 地面线以上，前景脚下干干净净；车站底基(GroundY+8)仍在带下，
+            // 「轨从站体后方穿过」的遮挡关系不变。
+            float railY = GroundY - 58f;
             float endX = 5390f;
             float breakL = LiutiaohuBreakX;
             float breakR = LiutiaohuBreakX + LiutiaohuBreakW;
@@ -3977,16 +3987,18 @@ public partial class N918Level : Node2D
             var ink = new Color(0.14f, 0.10f, 0.08f, 0.92f);
             var stone = new Color(0.84f, 0.81f, 0.73f, 0.96f);
 
-            // v4.08: 路基护坡只在站后纵深段画——铁轨已整体后置（railY=GroundY-26，
-            // 4440..世界东缘），前景那条横穿全村的护坡土带随之删除；改画一道
+            // v4.08: 路基护坡只在站后纵深段画——铁轨已整体后置到纵深画层，
+            // 前景那条横穿全村的护坡土带随之删除；改画一道
             // 与背景轨同深的窄路基条，落在据点/车站身后的空隙里。
             // v4.09: 起点随轨 4440→3940（断口西移，轨从 h3 东侧进场）。
+            // v4.10: 随 railY=GroundY-58 上移——道砟带底边现在是 GroundY-26，
+            // 护坡贴在 GroundY-26..-10，与前景地面线之间留 10px 洗地间隙。
             DrawColoredPolygon(new[]
             {
-                new Vector2(3940f, GroundY - 20f), new Vector2(WorldW + 100f, GroundY - 20f),
-                new Vector2(WorldW + 100f, GroundY - 6f), new Vector2(3940f, GroundY - 6f),
+                new Vector2(3940f, GroundY - 26f), new Vector2(WorldW + 100f, GroundY - 26f),
+                new Vector2(WorldW + 100f, GroundY - 10f), new Vector2(3940f, GroundY - 10f),
             }, new Color(0.44f, 0.39f, 0.29f, 0.55f));
-            DrawLine(new Vector2(3940f, GroundY - 20f), new Vector2(WorldW + 100f, GroundY - 20f),
+            DrawLine(new Vector2(3940f, GroundY - 26f), new Vector2(WorldW + 100f, GroundY - 26f),
                 ink, 2.4f, false);
 
             // 南满铁路里程碑（v3.87）：矮方石柱，按真实形制 + 全局钢笔淡彩风格重绘为贴图资产。
