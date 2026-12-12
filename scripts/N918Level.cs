@@ -291,7 +291,6 @@ public partial class N918Level : Node2D
         BuildMidSmoke();
         BuildTerrain();
         BuildHouses();
-        AddRailBlastProp();   // v4.01: 柳条湖被炸铁轨水墨生成贴图（独立前景节点，避免被房屋/沙袋盖住）
         AddStationBoard();    // v4.09: 柳条湖站牌独立前景节点（骑车站西墙，z=1 画在站体前）
         // v3.64b: CoverArt 在构造函数里就入树并先落位一次，那时房屋还没建；
         // 这里才是唯一能拿到完整门口/占地的时机，注入后重算落位。
@@ -671,37 +670,10 @@ public partial class N918Level : Node2D
 
     /// <summary>
     /// v4.02: 柳条湖被炸铁轨——同源钢笔淡彩水墨侧视生成贴图 rail_blast_wash.png。
-    /// 重做掉 v4.01 的俯视弹坑 + 白雾边 + 圆管钢轨：改为横版侧视的扁钢轨断头 +
-    /// 道砟 + 焦土，与两侧平铺铁轨同一视角。纸背景已连通域抠成透明，无白边残留。
-    /// v4.08: 铁轨整体后置到 GroundY-26 纵深画层（用户：「铁轨要放在火车站
-    /// 后面那画层」），断轨特写跟着上去——ZIndex 1→-9（GroundArt 之上、
-    /// 房屋之下），并缩小 ~13% 退后一层；位置仍在据点与车站之间的空隙，
-    /// 玩家从前景看过去，断口正好露在站前纵深里。
+    /// v4.11: 原 AddRailBlastProp()（z=-9 独立前景 Sprite2D 节点）已删除——
+    /// 用户实机反馈残骸特写「突然间从前面冒出来」，现在改在 GroundArt.DrawRailway()
+    /// 内、RailRun 平铺之前 DrawTextureRect 绘制，与轨同一纵深画层（见 DrawRailway）。
     /// </summary>
-    private void AddRailBlastProp()
-    {
-        // 断轨口常量定义在 GroundArt 嵌套类内，外层拿不到，这里用同一数值（4457+150/2=4532）
-        var tex = GD.Load<Texture2D>("res://assets/art/props/rail_blast_wash.png");
-        if (tex == null) return;
-        var sz = tex.GetSize();
-        // v4.03: 新图是纯断口特写（两断头+焦土，420x410），只铺进缺口随断口常量走。
-        // v4.08: 172×104 → 150×90——后置纵深后按 0.87 缩小，与平铺轨同一透视。
-        // v4.10: railY GroundY-26→-58，底边从 GroundY-22 跟到 GroundY-54，
-        // 落在道砟带(railY-20..railY+32 = GroundY-78..-26)内、底边对齐带底。
-        float bw = 150f;
-        float bh = 90f;
-        float cx = GroundArt.LiutiaohuBreakX + GroundArt.LiutiaohuBreakW * 0.5f;  // 缺口正中（v4.09 起随常量走）
-        var prop = new Sprite2D
-        {
-            Texture = tex,
-            Centered = false,
-            ZIndex = -9,
-            Position = new Vector2(cx - bw * 0.5f, GroundY - 54f - bh),
-            Scale = new Vector2(bw / sz.X, bh / sz.Y),
-            Modulate = new Color(1f, 1f, 1f, 1f),   // 纸白已抠净，保留水墨原色
-        };
-        _game.AddChild(prop);
-    }
 
     /// <summary>
     /// v4.09: 柳条湖站牌独立前景节点。
@@ -1185,7 +1157,9 @@ public partial class N918Level : Node2D
     private void BuildScreenFx()
     {
         AddChild(new VignetteLayer());
-        AddChild(new FogScreen());
+        // v4.11: FogScreen（屏幕空间白雾带，Layer 5）已删除——江桥雪原遗留物，
+        // 固定在屏幕 y≈430..586 画 4 条横向软白雾、与世界滚动无关，在九一八
+        // 初秋旱地上读成一条不明「雾霾」横带（用户：那些雾霾是什么来的）。
 
         var snowLayer = new CanvasLayer { Layer = 6 };
         AddChild(snowLayer);
@@ -3346,6 +3320,18 @@ public partial class N918Level : Node2D
         internal const float LiutiaohuBreakX = 3985f;
         internal const float LiutiaohuBreakW = 150f;
 
+        /// <summary>
+        /// v4.11: 铁轨起点 = 火车站西墙内侧。用户连续四轮反馈 converging：
+        /// 「铁轨要放在火车站后面」「前面不可能有铁轨」，v4.10 后轨仍从 3940
+        /// 铺起，在 h3—据点、据点—车站的空隙里成段露出，用户实机再问
+        /// 「为什么突然冒出来铁轨，删除没有删除干净」。现在轨整段从站体背后
+        /// 起铺：西缘完全藏在站房(z=-3)之后，只在站房东缘(5320)外的空隙
+        /// 5320..5390 露头，读作「铁路从柳条湖站才开始」。
+        /// 爆破点(3985)现场保留翻起路基 + 断轨残骸特写（背景层），不再有
+        /// 连贯的轨——那里是「被炸毁后抬走的残迹」。
+        /// </summary>
+        internal const float RailStartX = 4704f;
+
         public GroundArt(N918Level l) { _l = l; }
 
         private Texture2D _crateTex;
@@ -3613,7 +3599,9 @@ public partial class N918Level : Node2D
             DrawColoredPolygon(patch.ToArray(), new Color(0.50f, 0.44f, 0.30f, 0.26f));
             if (rng.Randf() < 0.45f)
             {
-                float rw = 4f + rng.Randf() * 5f;
+                // v4.11: 石块 4~9px/α0.85 → 3~6px/α0.60——用户实机截图里
+                // 灰白色圆球散了一地（「零零碎碎的东西」），压暗压小融进地面。
+                float rw = 3f + rng.Randf() * 3f;
                 var rock = new List<Vector2>();
                 for (int s = 0; s <= 8; s++)
                 {
@@ -3621,7 +3609,7 @@ public partial class N918Level : Node2D
                     rock.Add(new Vector2(x + Mathf.Cos(a) * rw,
                         sy - rw * 0.5f + Mathf.Sin(a) * rw * 0.5f));
                 }
-                DrawColoredPolygon(rock.ToArray(), new Color(0.54f, 0.53f, 0.55f, 0.85f));
+                DrawColoredPolygon(rock.ToArray(), new Color(0.54f, 0.53f, 0.55f, 0.60f));
             }
         }
 
@@ -3691,11 +3679,15 @@ public partial class N918Level : Node2D
         /// </summary>
         private void DrawRailBlastDamage()
         {
-            float railY = GroundY - 1f;
+            // v4.11: railY GroundY-1 → GroundY-58（跟随轨后置到纵深画层），
+            // 且只画 RailStartX(4704) 以东的轨段。之前它仍画在前景地面线上：
+            // 全场焦痕 / 翘轨头 / 碎石散在玩家脚下，就是用户截图里
+            // 「零零碎碎的东西」（灰球=DrawBareGround 岩石，白雾=FogScreen 屏幕雾）。
+            float railY = GroundY - 58f;
             for (int i = 0; i < _craterX.Length; i++)
             {
                 float cx = _craterX[i];
-                if (cx <= 2420f || cx >= WorldW - 24f) continue;
+                if (cx < RailStartX || cx >= WorldW - 24f) continue;
                 float r = _craterR[i] * 0.82f;
 
                 var rng = new RandomNumberGenerator();
@@ -3739,6 +3731,7 @@ public partial class N918Level : Node2D
             // hundred px so no stretch of line reads as untouched.
             foreach (float dxp in _railDmgX)
             {
+                if (dxp < RailStartX) continue;   // v4.11: 轨只存在于站后，站前不画轨面残迹
                 var rng2 = new RandomNumberGenerator();
                 rng2.Seed = (ulong)(int)(dxp * 0.71f) + 977;
 
@@ -3868,7 +3861,12 @@ public partial class N918Level : Node2D
             // 可见段：h3 尾与断口之间 ~20px + 断口后 4161..comm 头(4165 最坏)，
             // 再被据点盖住，从据点尾(4640..4655)与车站(4710)之间重新露出，
             // 穿站体背后直到世界东缘。
-            const float StartX = 3940f;
+            // v4.11: StartX 3940 → **4704(车站西墙内侧)**。用户实机第四轮追问
+            // 「这边为什么突然冒出来铁轨，删除没有删除干净」——3940 起铺的轨在
+            // h3—据点、据点—车站的空隙里成段露出，永远读不成背景。轨现在整段
+            // 从站体背后起铺：西缘藏进站房(z=-3)之后，只在站房东缘(5320)外的
+            // 5320..5390 空隙露出 + 里程碑(5352)，「铁路从柳条湖站开始」。
+            const float StartX = RailStartX;
             // v4.10: railY GroundY-26 → **GroundY-58**。RailTile 的 tile 从 railY-20
             // 铺到 railY+32、接地阴影画到 railY+56——railY=-26 时道砟带底边
             // (GroundY+6)与阴影(GroundY+23~30)都溢过地面线，在据点/车站之间的
@@ -3902,23 +3900,37 @@ public partial class N918Level : Node2D
 
             bool InGap(float x) => InBreak(x) || OnRailCrater(x) || NearRailDmg(x, 9f);
 
+            // v4.11: 断轨残骸特写改画进 GroundArt 背景层（RailRun 之前）——
+            // 用户：「这个要放在火车站后面，不要感觉突然间从前面冒出来，放在
+            // 背后的那一层」。之前是 z=-9 独立节点画在轨平铺(GroundArt z=-10)
+            // 之前（前景一侧），大块碎裂金属压在道砟带上像前景浮出来的废墟；
+            // 现在跟轨同一层、先画（轨/道砟画上去后遮住搭边），彻底读成背景。
+            // 位置仍在爆破点 3985..4135：轨后置后这里没有连贯轨，残骸即
+            // 「被炸毁的轨遗留在原地」——路基翻起(煤焦土+枕木碎)之下的一堆断轨。
+            _railBlastWashTex ??= GD.Load<Texture2D>("res://assets/art/props/rail_blast_wash.png");
+            if (_railBlastWashTex != null)
+            {
+                float bw = 150f, bh = 90f;
+                float bcx = breakL + LiutiaohuBreakW * 0.5f;
+                DrawTextureRect(_railBlastWashTex,
+                    new Rect2(bcx - bw * 0.5f, GroundY - 54f - bh, bw, bh), false);
+            }
+            else
+            {
+                // 贴图缺失兜底：程序化断轨头，避免爆破点空洞（v4.01 起沿用）
+                MangaPropArt.TornRailEnd(this, breakL, railY, -1f, 19310918u);
+                MangaPropArt.TornRailEnd(this, breakR, railY, 1f, 19310919u);
+            }
+
             // v3.69：整段铁路换成手绘漫画风贴图平铺（道砟碎石 + 木纹枕木 +
             // 钢色轨条都是画出来的，不再是等距小矩形 + 笔直 DrawLine）。
             // 断口 / 弹坑 / 弹着点由 InGap 精确收口，两端仍用 TornRailEnd
             // 画上翘的焦黑轨头。贴图缺失时自动走带笔触的程序化兜底。
             MangaSceneArt.RailRun(this, StartX, endX, railY, InGap);
 
-            // v4.01: 旧的程序化焦黑轨头 MangaPropArt.TornRailEnd 已移除（粗墨描边漫画原语，
-            // 与全关水墨淡彩不同笔）。柳条湖断轨口改由独立前景节点 AddRailBlastProp() 贴
-            // rail_blast_wash.png（同源水墨生成图）——那里 z 序在房子之上、士兵之下，
-            // 不再被据点建筑/沙袋整块盖住。两侧仍由 InBreak 让平铺铁轨自然断开。
-            // 贴图缺失兜底仍画程序化断轨头，避免断口空洞：
-            _railBlastWashTex ??= GD.Load<Texture2D>("res://assets/art/props/rail_blast_wash.png");
-            if (_railBlastWashTex == null)
-            {
-                MangaPropArt.TornRailEnd(this, breakL, railY, -1f, 19310918u);
-                MangaPropArt.TornRailEnd(this, breakR, railY, 1f, 19310919u);
-            }
+            // v4.11: 断轨口贴图已改为上方 GroundArt 背景层绘制（RailRun 之前）。
+            // 旧的 z=-9 独立前景节点 AddRailBlastProp() 已删除——它会压在
+            // 道砟带上读成前景废墟（用户：突然间从前面冒出来）。
 
             // v3.72b：断口 / 弹坑缺口内补散落道砟 + 焦痕，避免缺口太干净像「一刀切」
             for (float gx = StartX; gx < endX; gx += 19f)
@@ -3993,12 +4005,14 @@ public partial class N918Level : Node2D
             // v4.09: 起点随轨 4440→3940（断口西移，轨从 h3 东侧进场）。
             // v4.10: 随 railY=GroundY-58 上移——道砟带底边现在是 GroundY-26，
             // 护坡贴在 GroundY-26..-10，与前景地面线之间留 10px 洗地间隙。
+            // v4.11: 起点 3940 → RailStartX(4704)——轨从站后起铺，护坡（轨的路基）
+            // 不能再横在站前空隙里，否则一条悬空的暗带读成雾霾/前景土坎。
             DrawColoredPolygon(new[]
             {
-                new Vector2(3940f, GroundY - 26f), new Vector2(WorldW + 100f, GroundY - 26f),
-                new Vector2(WorldW + 100f, GroundY - 10f), new Vector2(3940f, GroundY - 10f),
+                new Vector2(RailStartX, GroundY - 26f), new Vector2(WorldW + 100f, GroundY - 26f),
+                new Vector2(WorldW + 100f, GroundY - 10f), new Vector2(RailStartX, GroundY - 10f),
             }, new Color(0.44f, 0.39f, 0.29f, 0.55f));
-            DrawLine(new Vector2(3940f, GroundY - 26f), new Vector2(WorldW + 100f, GroundY - 26f),
+            DrawLine(new Vector2(RailStartX, GroundY - 26f), new Vector2(WorldW + 100f, GroundY - 26f),
                 ink, 2.4f, false);
 
             // 南满铁路里程碑（v3.87）：矮方石柱，按真实形制 + 全局钢笔淡彩风格重绘为贴图资产。
@@ -4873,52 +4887,9 @@ public partial class N918Level : Node2D
         }
     }
 
-    private partial class FogScreen : CanvasLayer
-    {
-        public FogScreen() { Layer = 5; }
-
-        public override void _Ready() => AddChild(new FogArt());
-
-        private partial class FogArt : Control
-        {
-            private float _t;
-
-            public override void _Ready()
-            {
-                SetAnchorsPreset(LayoutPreset.FullRect);
-                MouseFilter = MouseFilterEnum.Ignore;
-            }
-
-            public override void _Process(double delta)
-            {
-                _t += (float)delta;
-                QueueRedraw();
-            }
-
-            public override void _Draw()
-            {
-                var s = GetViewportRect().Size;
-
-                // Soft drifting mist.
-                //
-                // v2.8: this used to be four big DrawCircle blobs. A circle has a
-                // hard rim, so on the flat snow those rims showed up as bright
-                // white arcs that crawled around — exactly the "white lines
-                // flashing across the screen" the player reported. Now each band
-                // is painted with a soft radial falloff texture, so there is no
-                // edge to catch the light and the mist just breathes.
-                var soft = N918SoftSnow.Blob(new Color(0.95f, 0.97f, 0.98f), 0.10f);
-                for (int i = 0; i < 4; i++)
-                {
-                    float y = 430 + i * 52 + Mathf.Sin(_t * 0.22f + i * 1.7f) * 18f;
-                    float x = -120 + Mathf.Sin(_t * 0.11f + i) * 180f;
-                    DrawSetTransform(new Vector2(x + s.X * 0.5f, y), 0, new Vector2(3.4f, 0.22f));
-                    DrawTextureRect(soft, new Rect2(-220f, -220f, 440f, 440f), false);
-                    DrawSetTransform(Vector2.Zero, 0, Vector2.One);
-                }
-            }
-        }
-    }
+    // v4.11: FogScreen / FogArt（屏幕空间白雾带 CanvasLayer）整体删除。
+    // 江桥雪原遗留：4 条软白雾固定画在屏幕 y≈430..586（Layer 5），
+    // 与世界滚动无关，旱地场景里读成不明的横向雾霾带。
 }
 
 /// <summary>关东军尖兵：从右侧雪梁后出现，向玩家推进并射击；
