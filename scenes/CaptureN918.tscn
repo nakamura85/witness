@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://dhpqo5nr18vik"]
 
-[ext_resource type="Script" path="res://scripts/CaptureN918.cs" id="1_capn"]
+[ext_resource type="Script" uid="uid://bv5huqooyjua8" path="res://scripts/CaptureN918.cs" id="1_capn"]
 
-[node name="CaptureN918" type="Node"]
+[node name="CaptureN918" type="Node" unique_id=1850145170]
 script = ExtResource("1_capn")

@@ -269,7 +269,11 @@ public partial class N918Level : Node2D
     // 取代 3811-3825 原有的纯程序化白块（规整矩形 + 工整黑框 + 三条等距横线）。
     private static Texture2D _kilometerTex;
 
-    public N918Level(Main main) { _main = main; }
+    public N918Level(Main main)
+    {
+        _main = main;
+        EnterableHouse.AutumnSeason = true;   // v4.12: 九一八=初秋旱地，墙脚/门槛用土色
+    }
 
     public float PlayerX => _player?.GlobalPosition.X ?? 0f;
     public bool PlayerAlive => _player != null && _player.Hp > 0;
@@ -2800,21 +2804,13 @@ public partial class N918Level : Node2D
 
         private static Color woodDark() => new Color(0.40f, 0.28f, 0.16f, 0.96f);
 
-        // —— 近景：枯树带、灌木柳丛、雪坎、铁丝网、废车（一律低于人物腰部，绝不遮脸）——
+        // —— 近景（0.55 视差层）——
+        // v4.12: 原来这里画 22 个「雪坎」软斑（Drift 淡色椭圆，130~198 宽、
+        // 白芯 0.98α0.5）——江桥雪原遗留：初秋旱地上读成满地纸屑状浅斑，
+        // 且 0.55 视差下与世界物体相对滑动（用户截图：一片一片不知是什么的
+        // 浅色斑块）。整段删除，0.55 层现在为空。
         private void DrawNear()
         {
-            // 雪坎：软边（三层同心椭圆），不是一个个白泡泡
-            // v3.48: this is all that is left in the 0.55 parallax layer.
-            // The trees, willow clumps and wire fence used to live here too,
-            // but they stand on the same ground line as the world-plane
-            // houses and railway, so the 0.55 scroll made them slide across
-            // doors and walls as the player walked. They moved to
-            // DrawGroundBand (factor 1.0, world pinned) below.
-            for (int i = 0; i < 22; i++)
-            {
-                var c = new Vector2(-1300 + i * 410, 626);
-                Drift(c, 130f + (i % 3) * 34f, 30f + (i % 2) * 8f, new Color(0.60f, 0.54f, 0.37f));
-            }
         }
 
         /// <summary>
@@ -2891,15 +2887,18 @@ public partial class N918Level : Node2D
             // the strands are also lightened (3 -> 2, alpha .6 -> .42) so the
             // run reads as wire, and each stake gets a snow mound at its foot
             // so it sits in the drift instead of poking out of nothing.
-            foreach (float seg in new[] { -980f, 880f, 2540f, 3820f })
+            // v4.12: ①删 3820 段——这段正好横穿柳条湖爆破点焦点区（3835..4285），
+            // 火柴棍一样的桩阵+若隐若现的铁丝横在残骸堆前面（用户截图点名）；
+            // ②删桩顶白点（0.90 α0.7 圆点，旱地上读成一组白色小灯泡）；
+            // ③铁丝 0.9px/α0.42 → 1.3px/α0.55——之前铁丝细到几乎看不见，
+            // 只剩一根根孤立的桩插在草里（用户：这些桩子是什么）。
+            foreach (float seg in new[] { -980f, 880f, 2540f })
             for (float x0 = seg; x0 < seg + 600; x0 += 300)
             {
                 var stakes = new List<float>();
                 for (int p = 0; p < 6; p++)
                 {
                     float x = x0 + p * 50;
-                    // v3.18: no stake past the bridge head - the wire run at
-                    // 3820 reached 4420, straight into the span.
                     if (x > 4360f) break;
                     if (InsideSandbag(x) || InsideHouseFootprint(x)) continue;
                     stakes.Add(x);
@@ -2908,7 +2907,6 @@ public partial class N918Level : Node2D
                 {
                     float x = stakes[s];
                     DrawLine(new Vector2(x, 668), new Vector2(x - 3, 616), new Color(0.30f, 0.28f, 0.26f), 2.2f, true);
-                    DrawCircle(new Vector2(x - 3, 616), 2f, new Color(0.90f, 0.92f, 0.92f, 0.7f));
                     // snow kicked up around the stake foot: grounds the post
                     DrawSetTransform(new Vector2(x, 666f), 0f, new Vector2(0.7f, 0.32f));
                     DrawTextureRect(N918SoftSnow.Blob(new Color(0.55f, 0.50f, 0.36f), 0.7f),
@@ -2919,7 +2917,7 @@ public partial class N918Level : Node2D
                         {
                             float y = 626 + w * 18;
                             var wire = Curved(new Vector2(x, y), new Vector2(x + 25, y + 8), new Vector2(x + 50, y), 4);
-                            DrawPolyline(wire, new Color(0.28f, 0.27f, 0.25f, 0.42f), 0.9f, true);
+                            DrawPolyline(wire, new Color(0.28f, 0.27f, 0.25f, 0.55f), 1.3f, true);
                         }
                 }
             }
@@ -3095,20 +3093,23 @@ public partial class N918Level : Node2D
         DrawSetTransform(Vector2.Zero, 0, Vector2.One);
     }
 
-        // —— 前景：贴镜头掠过的芦苇与雪檐（加深景深）——
+        // —— 前景：贴镜头掠过的枯草与土坎（加深景深）——
         private void DrawFore()
         {
-            // 雪檐：近处地面微微抬起的坡，边缘有雪堆
+            // v4.12: 原版是「雪檐」——白色 (0.88,0.90,0.91) 大坡横贯屏幕底部
+            // （江桥雪原遗留），在九一八旱地上读成一条不明的大白带（用户截图
+            // 里底部那条浅色横带）。改旱地土坎：比地面深一档的前景土色，
+            // 坎沿保留一道浅土色棱线 + 下方暗土。
             var crest = new List<Vector2>();
             for (float x = -1400; x <= 7600; x += 120)
                 crest.Add(new Vector2(x, 722 + Mathf.Sin(x * 0.006f) * 9f + Mathf.Sin(x * 0.021f) * 4f));
             var bank = new List<Vector2>(crest);
             bank.Add(new Vector2(7600, 900));
             bank.Add(new Vector2(-1400, 900));
-            DrawColoredPolygon(bank.ToArray(), new Color(0.88f, 0.90f, 0.91f));
-            DrawPolyline(crest.ToArray(), new Color(0.97f, 0.98f, 0.98f, 0.8f), 4f, true);
+            DrawColoredPolygon(bank.ToArray(), new Color(0.58f, 0.51f, 0.35f));
+            DrawPolyline(crest.ToArray(), new Color(0.74f, 0.66f, 0.46f, 0.55f), 4f, true);
             DrawPolyline(crest.Select(p => p + new Vector2(0, 10)).ToArray(),
-                new Color(0.70f, 0.75f, 0.78f, 0.35f), 8f, true);
+                new Color(0.44f, 0.39f, 0.27f, 0.35f), 8f, true);
 
             // v3.64 初秋野地成片：按斑块密集铺贴，斑块内 60~110px 一丛、
             // 前后交叠，斑块间只留窄空地；与地面程序化草丛（DrawGroundDetailing）
@@ -3440,9 +3441,9 @@ public partial class N918Level : Node2D
             // every character. Soften it into the snow fill: same line, but a
             // tone close to the surface and low alpha, just enough to suggest
             // a wind-packed crest instead of drawing a horizon stripe.
-            DrawPolyline(surface.ToArray(), new Color(0.80f, 0.72f, 0.50f, 0.30f), 2f, true);
-            DrawPolyline(surface.Select(p => p + new Vector2(0, 8)).ToArray(),
-                new Color(0.58f, 0.54f, 0.38f, 0.26f), 5f, true);
+            // v4.12: 两条横贯全关的地表线（亮 2px + 暗 5px）整段删除——
+            // 地面已有 ground_wash 罩染贴图承担质感，这两条直线在旱地上
+            // 读成横贯画面的细长划痕（用户截图里地面上那条笔直的白线）。
 
             // 草地细节：枯草丛 / 小石块 / 泥土斑 / 野草，破掉“一片纯色无生机”的枯燥感
             DrawGroundDetailing();
@@ -3628,43 +3629,37 @@ public partial class N918Level : Node2D
             // v4.10: 跟随 railY=GroundY-58，碎土全部收在地面线以上。
             float y = GroundY - 58f;
 
-            // 翻起的路基：硬边平涂 + 3px 粗墨边
-            InkStyle.PenStroke(this, new[]
-            {
-                new Vector2(l, y + 2f), new Vector2(l + 60f, y - 6f),
-                new Vector2(r - 60f, y - 6f), new Vector2(r, y + 2f),
-                new Vector2(r - 30f, y + 26f), new Vector2(l + 30f, y + 26f),
-            }, new Color(0.58f, 0.49f, 0.34f), InkStyle.InkColor, InkStyle.BoldStroke);
-            // 下缘暗面 / 上缘高光：硬边平涂两档
-            DrawColoredPolygon(new[]
-            {
-                new Vector2(l + 30f, y + 16f), new Vector2(r - 30f, y + 16f),
-                new Vector2(r - 30f, y + 25f), new Vector2(l + 30f, y + 25f),
-            }, new Color(0.40f, 0.33f, 0.22f));
-            DrawRect(new Rect2(l + 60f, y - 5f, r - l - 120f, 3f), new Color(0.76f, 0.67f, 0.48f));
-
-            // 弹坑中心：焦黑硬边块（不是半透明烟晕）
+            // v4.12: 重做——旧版是硬边 PenStroke 六边形「翻起路基」+ 硬边焦坑
+            // + 7 块四处乱飞的枕木碎，实机里读成【一块平放的黑地毯】+ 满地
+            // 散落的木条（用户截图点名）。现在改成有体积的焦土堆：
+            // 三层软边土色 blob（外圈浮土 → 中层翻土 → 内芯焦黑），
+            // 断轨残骸贴图(DrawRailway 内绘制)坐在堆顶，2 块半埋枕木
+            // 斜插在堆脚——不再有平毯和飞散木条。
             float cx = (l + r) * 0.5f;
-            InkStyle.PenStroke(this, new[]
-            {
-                new Vector2(cx - 52f, y + 6f), new Vector2(cx - 30f, y - 2f),
-                new Vector2(cx + 30f, y - 2f), new Vector2(cx + 52f, y + 6f),
-                new Vector2(cx + 26f, y + 18f), new Vector2(cx - 26f, y + 18f),
-            }, MangaPropArt.CharredWood, InkStyle.InkColor, InkStyle.Stroke);
+            float moundW = r - l;             // 300
+            // 外圈：翻起的浮土（比地面深一档，软边无轮廓）
+            DrawSetTransform(new Vector2(cx, y + 22f), 0, new Vector2(moundW / 40f, 0.75f));
+            DrawTextureRect(N918SoftSnow.Blob(new Color(0.45f, 0.38f, 0.26f), 0.55f),
+                new Rect2(-20f, -20f, 40f, 40f), false);
+            DrawSetTransform(Vector2.Zero, 0, Vector2.One);
+            // 中层：翻起的湿土
+            DrawSetTransform(new Vector2(cx, y + 18f), 0, new Vector2(moundW * 0.72f / 40f, 0.62f));
+            DrawTextureRect(N918SoftSnow.Blob(new Color(0.34f, 0.28f, 0.19f), 0.7f),
+                new Rect2(-20f, -20f, 40f, 40f), false);
+            DrawSetTransform(Vector2.Zero, 0, Vector2.One);
+            // 内芯：焦黑（残骸正下方，承接贴图里的焦土）
+            DrawSetTransform(new Vector2(cx, y + 14f), 0, new Vector2(moundW * 0.46f / 40f, 0.5f));
+            DrawTextureRect(N918SoftSnow.Blob(MangaPropArt.CharredWood, 0.75f),
+                new Rect2(-20f, -20f, 40f, 40f), false);
+            DrawSetTransform(Vector2.Zero, 0, Vector2.One);
 
-            // 炸飞的枕木碎块：小块三档平涂 + 粗墨边，固定种子不抖帧
-            var rng = new RandomNumberGenerator();
-            rng.Seed = 19310918u;
-            for (int i = 0; i < 7; i++)
+            // 2 块半埋枕木：斜插在堆脚两侧（一半埋进土里，不再乱飞）
+            foreach (var (px, rot) in new[] { (cx - 92f, -0.22f), (cx + 96f, 0.18f) })
             {
-                float px = l + 40f + rng.RandfRange(0f, r - l - 80f);
-                float py = y + rng.RandfRange(4f, 22f);
-                float w = rng.RandfRange(9f, 18f);
-                float h = rng.RandfRange(4f, 7f);
-                DrawSetTransform(new Vector2(px, py), rng.RandfRange(-0.35f, 0.35f), Vector2.One);
-                InkStyle.InkRect(this, new Rect2(-w * 0.5f, -h * 0.5f, w, h),
-                    MangaPropArt.SleeperBase, InkStyle.InkColor, 1.6f);
-                DrawRect(new Rect2(-w * 0.5f + 1f, 0f, w - 2f, h * 0.4f), MangaPropArt.SleeperShadow);
+                DrawSetTransform(new Vector2(px, y + 24f), rot, Vector2.One);
+                InkStyle.InkRect(this, new Rect2(-16f, -5f, 32f, 10f),
+                    MangaPropArt.SleeperBase, InkStyle.InkColor, 1.4f);
+                DrawRect(new Rect2(-15f, -1f, 30f, 5f), MangaPropArt.SleeperShadow);
                 DrawSetTransform(Vector2.Zero, 0, Vector2.One);
             }
         }
@@ -4447,13 +4442,18 @@ public partial class N918Level : Node2D
                 float bx = cx + jx;
 
                 // base drift: 3~5 irregular low humps break the straight bottom
+                // v4.12: autumn keeps the relief but dyes it earth - a blue-white
+                // drift at a sandbag foot in a dry field read as white residue.
+                var driftCol = EnterableHouse.AutumnSeason
+                    ? new Color(0.55f, 0.48f, 0.33f)
+                    : new Color(0.92f, 0.94f, 0.95f);
                 int drifts = vrng.RandiRange(3, 5);
                 for (int d = 0; d < drifts; d++)
                 {
                     float dx = bx + vrng.RandfRange(-s.W * 0.5f, s.W * 0.5f);
                     float dr = vrng.RandfRange(s.W * 0.12f, s.W * 0.22f);
                     DrawSetTransform(new Vector2(dx, GroundY - 2f), 0, new Vector2(1f, 0.40f));
-                    DrawTextureRect(N918SoftSnow.Blob(new Color(0.92f, 0.94f, 0.95f), 0.5f),
+                    DrawTextureRect(N918SoftSnow.Blob(driftCol, 0.5f),
                         new Rect2(-dr, -dr, dr * 2f, dr * 2f), false);
                     DrawSetTransform(Vector2.Zero, 0, Vector2.One);
                 }
@@ -4500,13 +4500,19 @@ public partial class N918Level : Node2D
                 }
 
                 // lopsided snow cap: 2~4 blobs, random along the crown
+                // v4.12: autumn swaps the white snow cap for a sun-bleached
+                // burlap crest - white caps on sandbag walls were the "white
+                // stone pile" the fresh eye kept finding in a dry field.
                 int caps = vrng.RandiRange(2, 4);
+                var capCol = EnterableHouse.AutumnSeason
+                    ? new Color(0.80f, 0.73f, 0.58f)
+                    : new Color(0.95f, 0.96f, 0.97f);
                 for (int c = 0; c < caps; c++)
                 {
                     float cxp = bx + vrng.RandfRange(-s.W * 0.42f, s.W * 0.42f);
                     float cr = vrng.RandfRange(7f, 13f);
                     DrawSetTransform(new Vector2(cxp, GroundY + 1f - s.H + 3f), 0, Vector2.One);
-                    DrawTextureRect(N918SoftSnow.Blob(new Color(0.95f, 0.96f, 0.97f), 0.8f),
+                    DrawTextureRect(N918SoftSnow.Blob(capCol, 0.8f),
                         new Rect2(-cr, -cr * 0.5f, cr * 2f, cr), false);
                     DrawSetTransform(Vector2.Zero, 0, Vector2.One);
                 }
@@ -4573,8 +4579,18 @@ public partial class N918Level : Node2D
                         new Color(0.25f, 0.2f, 0.14f, 0.9f));
                 DrawRect(new Rect2(-b.Size.X * 0.5f, -b.Size.Y * 0.5f, b.Size.X, b.Size.Y), ink, false, 1.2f);
                 if (b.Snow)
+                {
+                    // v4.12: the "snow-capped" flung bags kept their winter
+                    // white cap into the dry autumn field, where it read as a
+                    // random white smear on the ground. Autumn gets a
+                    // sun-bleached burlap highlight instead - same relief
+                    // cue, no snow.
+                    var cap = EnterableHouse.AutumnSeason
+                        ? new Color(0.78f, 0.71f, 0.56f, 0.85f)
+                        : new Color(0.94f, 0.95f, 0.97f, 0.85f);
                     DrawRect(new Rect2(-b.Size.X * 0.5f, -b.Size.Y * 0.5f, b.Size.X, b.Size.Y * 0.34f),
-                        new Color(0.94f, 0.95f, 0.97f, 0.85f));
+                        cap);
+                }
                 DrawSetTransform(Vector2.Zero, 0, Vector2.One);
             }
         }
@@ -5195,13 +5211,20 @@ public partial class N918Testimony : Node2D
 
         // field telephone crate: watercolor sprite from the same art pipeline,
         // half-buried in the snow like everything else on this field
+        // v4.12: the crate watercolour is blue-grey wood; at 34px tall in the
+        // dry autumn field it read as a stray grey stone block (user flagged
+        // it as an unexplained grey pile). A warm modulate pulls it into the
+        // earth palette; the winter level keeps the untouched texture.
         if (_boxTex != null)
         {
             var sz = _boxTex.GetSize();
             float bh = 34f;
             float bw = bh * sz.X / sz.Y;
+            var tint = EnterableHouse.AutumnSeason
+                ? new Color(1.12f, 1.02f, 0.82f)
+                : new Color(1f, 1f, 1f);
             DrawSetTransform(new Vector2(-2f, -1f), -0.06f, Vector2.One);
-            DrawTextureRect(_boxTex, new Rect2(-bw * 0.5f, -bh, bw, bh), false);
+            DrawTextureRect(_boxTex, new Rect2(-bw * 0.5f, -bh, bw, bh), false, tint);
             DrawSetTransform(Vector2.Zero, 0, Vector2.One);
         }
 

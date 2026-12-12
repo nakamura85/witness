@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://nlv8p4tscc7"]
 
-[ext_resource type="Script" path="res://scripts/GunCheck.cs" id="1_gc"]
+[ext_resource type="Script" uid="uid://d003btru51xpr" path="res://scripts/GunCheck.cs" id="1_gc"]
 
-[node name="GunCheck" type="Node2D"]
+[node name="GunCheck" type="Node2D" unique_id=1160488017]
 script = ExtResource("1_gc")

@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://b2ampbquhhqdg"]
 
-[ext_resource type="Script" path="res://scripts/TestFade.cs" id="1_tf"]
+[ext_resource type="Script" uid="uid://hjpav476an6s" path="res://scripts/TestFade.cs" id="1_tf"]
 
-[node name="TestFade" type="Node"]
+[node name="TestFade" type="Node" unique_id=1335449310]
 script = ExtResource("1_tf")

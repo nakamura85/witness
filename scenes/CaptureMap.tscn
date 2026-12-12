@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://chtjts4x3edlh"]
 
-[ext_resource type="Script" path="res://scripts/CaptureMap.cs" id="1_capmap"]
+[ext_resource type="Script" uid="uid://ixfough1tvqj" path="res://scripts/CaptureMap.cs" id="1_capmap"]
 
-[node name="CaptureMap" type="Node"]
+[node name="CaptureMap" type="Node" unique_id=1691489770]
 script = ExtResource("1_capmap")

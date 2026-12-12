@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://bu64ixq2wwnxf"]
 
-[ext_resource type="Script" path="res://scripts/CaptureRoom.cs" id="1_caproom"]
+[ext_resource type="Script" uid="uid://bxiqd2lq16djj" path="res://scripts/CaptureRoom.cs" id="1_caproom"]
 
-[node name="CaptureRoom" type="Node"]
+[node name="CaptureRoom" type="Node" unique_id=1638713141]
 script = ExtResource("1_caproom")

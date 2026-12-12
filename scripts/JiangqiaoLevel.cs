@@ -297,7 +297,11 @@ public partial class JiangqiaoLevel : Node2D
     public bool DebugNoSmoke;
     private float _lastDryToast = -99f;
 
-    public JiangqiaoLevel(Main main) { _main = main; }
+    public JiangqiaoLevel(Main main)
+    {
+        _main = main;
+        EnterableHouse.AutumnSeason = false;  // v4.12: 江桥=11月雪原，墙脚/门槛用雪色
+    }
 
     public float PlayerX => _player?.GlobalPosition.X ?? 0f;
     public bool PlayerAlive => _player != null && _player.Hp > 0;

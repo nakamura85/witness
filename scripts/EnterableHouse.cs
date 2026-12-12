@@ -78,9 +78,17 @@ public partial class EnterableHouse : Node2D
 
     private static readonly Dictionary<string, Texture2D> _texCache = new();
 
+    /// <summary>
+    /// v4.12: 当前关卡季节（true=初秋旱地 N918 / false=雪原 Jiangqiao）。
+    /// 墙脚膨胀、门槛踏痕、门板脚下雪堆按此取土色或雪色——不再按贴图名
+    /// _autumn 后缀判定（train_station / radio_station 无后缀，在九一八
+    /// 被误判成冬季，墙脚贴了一整圈雪白絮状物，用户截图点名）。
+    /// 由各关卡构造函数设置（静态跨场景存活，两边都要显式赋值）。
+    /// </summary>
+    public static bool AutumnSeason = false;
+
     public EnterableHouse(string id, Vector2 pos, string texName, float w,
-        bool enterable = true, float lift = 0f)
-    {
+        bool enterable = true, float lift = 0f)    {
         _id = id;
         _texName = texName;
         _tex = LoadTex(texName);
@@ -134,7 +142,11 @@ public partial class EnterableHouse : Node2D
         // scattered stones, so the wall base sits IN the ground. Autumn (N918)
         // gets an earth swell, winter (Jiangqiao) a snow bank - matched to each
         // level's ground colour.
-        bool autumn = _texName.EndsWith("_autumn");
+        // v4.12: 改按【关卡季节】判定，不再按贴图名后缀——train_station /
+        // radio_station 不带 _autumn 后缀，在九一八旱地上被当成冬季贴上
+        // 雪白墙脚膨胀（用户截图：车站石基下缘一圈白纸屑状絮状物）。
+        // 由关卡在构建时设置 AutumnSeason（N918Level=true, JiangqiaoLevel=false）。
+        bool autumn = AutumnSeason || _texName.EndsWith("_autumn");
         var swellCol = autumn ? new Color(0.60f, 0.53f, 0.37f, 0.95f)
                               : new Color(0.90f, 0.92f, 0.95f, 0.95f);
         float swellW = _w * 0.70f;
@@ -294,10 +306,13 @@ public partial class EnterableHouse : Node2D
             DrawSetTransform(Vector2.Zero, 0, Vector2.One);
         }
 
-        // doorstep snow disturbed
-        // v2.8: radial falloff, so the trodden patch has no hard rim
+        // doorstep patch: trodden ground at the door.
+        // v4.12: 分季节——雪原=踩乱的白雪，九一八旱地=踩松的浮土（原来不分
+        // 季节一律灰白，旱地上每户门口一块灰白纸屑状斑块）。
+        var stepCol = AutumnSeason ? new Color(0.56f, 0.49f, 0.33f) : new Color(0.86f, 0.89f, 0.91f);
+        float stepA = AutumnSeason ? 0.65f : 0.7f;
         DrawSetTransform(new Vector2(dx, gl - 1f), 0, new Vector2(1.4f, 0.3f));
-        DrawTextureRect(SoftSnow.Blob(new Color(0.86f, 0.89f, 0.91f), 0.7f),
+        DrawTextureRect(SoftSnow.Blob(stepCol, stepA),
             new Rect2(-20f, -20f, 40f, 40f), false);
         DrawSetTransform(Vector2.Zero, 0, Vector2.One);
 
@@ -313,11 +328,12 @@ public partial class EnterableHouse : Node2D
             DrawTextureRect(SoftSnow.Blob(new Color(0.04f, 0.03f, 0.02f), 0.5f),
                 new Rect2(-20f, -20f, 40f, 40f), false);
             DrawSetTransform(Vector2.Zero, 0, Vector2.One);
-            // snow bank over the foot - drawn last so it sits on the sill
-            // contact and the doorstep patch alike
+            // v4.12: 门板脚下压脚堆分季节——旱地用土色，不再盖白雪。
+            var footCol = AutumnSeason ? new Color(0.55f, 0.48f, 0.33f) : new Color(0.90f, 0.92f, 0.94f);
+            float footA = AutumnSeason ? 0.8f : 0.85f;
             DrawSetTransform(new Vector2(dx + dh * Lean * 0.75f, gl - 2f), 0,
                 new Vector2(lw * 1.7f / 64f, dh * 0.36f / 64f));
-            DrawTextureRect(SoftSnow.Blob(new Color(0.90f, 0.92f, 0.94f), 0.85f),
+            DrawTextureRect(SoftSnow.Blob(footCol, footA),
                 new Rect2(-32f, -32f, 64f, 64f), false);
             DrawSetTransform(Vector2.Zero, 0, Vector2.One);
         }

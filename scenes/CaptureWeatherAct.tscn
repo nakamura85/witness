@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://dxjcgqsk70g8e"]
 
-[ext_resource type="Script" path="res://scripts/CaptureWeatherAct.cs" id="1_cap"]
+[ext_resource type="Script" uid="uid://djbf540jrt868" path="res://scripts/CaptureWeatherAct.cs" id="1_cap"]
 
-[node name="CaptureWeatherAct" type="Node"]
+[node name="CaptureWeatherAct" type="Node" unique_id=1874342495]
 script = ExtResource("1_cap")

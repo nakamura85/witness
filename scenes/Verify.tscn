@@ -1,9 +1,9 @@
-[gd_scene load_steps=3 format=3]
+[gd_scene format=3 uid="uid://c2cy1m4ar231h"]
 
-[ext_resource type="PackedScene" path="res://scenes/Main.tscn" id="1_main"]
-[ext_resource type="Script" path="res://scripts/VerifyTour.cs" id="2_vt"]
+[ext_resource type="PackedScene" uid="uid://cs0d33scj274t" path="res://scenes/Main.tscn" id="1_main"]
+[ext_resource type="Script" uid="uid://bctdh0lftg6hy" path="res://scripts/VerifyTour.cs" id="2_vt"]
 
-[node name="Main" instance=ExtResource("1_main")]
+[node name="Main" unique_id=125901084 instance=ExtResource("1_main")]
 
-[node name="VerifyTour" type="Node" parent="."]
+[node name="VerifyTour" type="Node" parent="." index="0" unique_id=175896832]
 script = ExtResource("2_vt")

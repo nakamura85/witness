@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://c07x3sriasqsp"]
 
-[ext_resource type="Script" path="res://scripts/ShakeCheck.cs" id="1_sh"]
+[ext_resource type="Script" uid="uid://b0refoohrgs6r" path="res://scripts/ShakeCheck.cs" id="1_sh"]
 
-[node name="ShakeCheck" type="Node"]
+[node name="ShakeCheck" type="Node" unique_id=974758087]
 script = ExtResource("1_sh")

@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://b6bpuvcl40ni"]
 
-[ext_resource type="Script" path="res://scripts/SmokeCheck.cs" id="1_sc"]
+[ext_resource type="Script" uid="uid://b1rckonlqn7fe" path="res://scripts/SmokeCheck.cs" id="1_sc"]
 
-[node name="SmokeCheck" type="Node"]
+[node name="SmokeCheck" type="Node" unique_id=384998119]
 script = ExtResource("1_sc")

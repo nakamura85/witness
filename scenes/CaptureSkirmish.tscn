@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://b6yogcqc4s13e"]
 
-[ext_resource type="Script" path="res://scripts/CaptureSkirmish.cs" id="1_capskirmish"]
+[ext_resource type="Script" uid="uid://qpb36leiow6d" path="res://scripts/CaptureSkirmish.cs" id="1_capskirmish"]
 
-[node name="CaptureSkirmish" type="Node2D"]
+[node name="CaptureSkirmish" type="Node2D" unique_id=554744936]
 script = ExtResource("1_capskirmish")

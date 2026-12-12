@@ -196,8 +196,16 @@ public partial class CorpseActor : Node2D
         // read as a strip of white paper taped to the weapon. The same bug
         // was already fixed on the loose pickups in v2.8, but this second
         // copy on the corpse was missed. It is now the soft falloff band.
+        // v4.12: the burial cover is season-aware. Winter keeps the blue-white
+        // snow blob; autumn (N918 dirt) buries the rifle in dust instead - a
+        // snow-white halo around a dropped rifle in a dry autumn field read
+        // as an unexplained white smear on the ground.
+        bool autumn = EnterableHouse.AutumnSeason;
+        var coverCol = autumn
+            ? new Color(0.58f, 0.51f, 0.35f, 0.40f)
+            : new Color(0.84f, 0.87f, 0.88f, 0.42f);
         DrawSetTransform(new Vector2(rx, ry), ang, new Vector2(1.4f, 0.15f));
-        DrawTextureRect(SoftSnow.Blob(new Color(0.84f, 0.87f, 0.88f), 0.42f),
+        DrawTextureRect(SoftSnow.Blob(coverCol, coverCol.A),
             new Rect2(-20f, -20f, 40f, 40f), false);
         DrawSetTransform(Vector2.Zero, 0, Vector2.One);
 
@@ -206,6 +214,10 @@ public partial class CorpseActor : Node2D
         // do it.
         if (buried > 0f)
         {
+            // v4.12: autumn buries in dust tones instead of snow tones.
+            var buttCol = autumn ? new Color(0.56f, 0.50f, 0.34f) : new Color(0.76f, 0.78f, 0.78f);
+            var muzCol = autumn ? new Color(0.62f, 0.56f, 0.38f) : new Color(0.82f, 0.84f, 0.84f);
+            var crestCol = autumn ? new Color(0.60f, 0.53f, 0.36f) : new Color(0.84f, 0.87f, 0.88f);
             var origin = new Vector2(rx, ry);
             Vector2 butt = origin + new Vector2(-36f, 0f).Rotated(ang);
             Vector2 muzzle = origin + new Vector2(38f, 0f).Rotated(ang);
@@ -217,16 +229,16 @@ public partial class CorpseActor : Node2D
                 float shrink = 1f - t * 0.45f;
                 float h = Mathf.Lerp(0.50f, 0.22f, t);
                 float a = Mathf.Lerp(0.55f, 0.26f, t);
-                float tone = Mathf.Lerp(0.76f, 0.82f, t);
+                var tone = buttCol.Lerp(muzCol, t);
                 DrawSetTransform(new Vector2(p.X, p.Y + buried * 2.6f), 0,
                     new Vector2(0.95f * shrink, h));
-                DrawTextureRect(SoftSnow.Blob(new Color(tone, tone * 1.02f, tone * 1.02f), a),
+                DrawTextureRect(SoftSnow.Blob(new Color(tone.R, tone.G, tone.B), a),
                     new Rect2(-20f, -20f, 40f, 40f), false);
             }
             Vector2 crest = butt.Lerp(muzzle, buried * 0.45f);
             DrawSetTransform(new Vector2(crest.X, crest.Y - buried * 2.2f), 0,
                 new Vector2(0.85f, 0.20f));
-            DrawTextureRect(SoftSnow.Blob(new Color(0.84f, 0.87f, 0.88f), 0.34f),
+            DrawTextureRect(SoftSnow.Blob(new Color(crestCol.R, crestCol.G, crestCol.B), 0.34f),
                 new Rect2(-20f, -20f, 40f, 40f), false);
             DrawSetTransform(Vector2.Zero, 0, Vector2.One);
         }
