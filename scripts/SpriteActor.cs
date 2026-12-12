@@ -687,7 +687,9 @@ public partial class SpriteActor : Node2D
             var muzzle = MuzzlePoint();
             float a = MuzzleFlash;
             float r = 3f + a * 3.5f;
-            DrawCircle(muzzle, r * 1.9f, new Color(1f, 0.78f, 0.40f, 0.15f * a));
+            // v4.09: 外圈光晕收敛（1.9r/0.15a → 1.35r/0.10a）——蹲/趴时枪口贴近地面，
+            // 大光晕一现一灭被读成「地面闪一下」；核心火光与前向火舌保持不变。
+            DrawCircle(muzzle, r * 1.35f, new Color(1f, 0.78f, 0.40f, 0.10f * a));
             DrawCircle(muzzle, r, new Color(0.98f, 0.80f, 0.44f, 0.50f * a));
             DrawCircle(muzzle, r * 0.5f, new Color(1f, 0.94f, 0.80f, 0.80f * a));
             DrawColoredPolygon(new[]

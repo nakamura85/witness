@@ -1204,9 +1204,34 @@ public partial class HouseInteriorUi : CanvasLayer
             WashPaint.Hatch(this, new Rect2(x, y + 16f, w, 20f), 10, WashPaint.Ink, seed + 7f);
         }
 
-        /// <summary>木箱 / 弹药箱：水彩木色 + 板缝 + 铁扣。</summary>
+        /// <summary>
+        /// v4.09: 木箱 / 弹药箱贴图化——用户反馈「四四方方的盒子是程序化画出来的，
+        /// 不是要你统一用图片生成替代吗」。改为 crate_indoor.png（crate.png 去雪派生，
+        /// tools/bridge_restyle/make_crate_indoor.py）：水彩木板 + 板缝 + 铆钉全在贴图里。
+        /// 贴图缺失时回退旧程序化水彩画法。
+        /// </summary>
+        private static Texture2D _crateIndoorTex;
+
         private void DrawCrate(float x, float y, float w, float h, float seed, bool locked = false)
         {
+            _crateIndoorTex ??= GD.Load<Texture2D>("res://assets/art/props/crate_indoor.png");
+            if (_crateIndoorTex != null)
+            {
+                DrawTextureRect(_crateIndoorTex, new Rect2(x, y, w, h), false, new Color(1f, 1f, 1f, 0.96f));
+                if (locked)
+                {
+                    // 上锁弹药箱：铁扣 + 锁鼻仍程序化叠在贴图上（交互层允许程序化）
+                    WashPaint.Bloom(this, new Vector2(x + w / 2, y + h * 0.46f), 12f,
+                        new Color(0.40f, 0.36f, 0.30f), 0.35f, seed + 6f);
+                    DrawRect(new Rect2(x + w / 2 - 8f, y + h * 0.40f, 16f, 14f),
+                        new Color(0.36f, 0.32f, 0.26f, 0.85f));
+                    WashPaint.InkRect(this, new Rect2(x + w / 2 - 8f, y + h * 0.40f, 16f, 14f),
+                        1.1f, WashPaint.Ink, seed + 7f);
+                }
+                return;
+            }
+
+            // —— 贴图缺失兜底：原程序化水彩画法 ——
             WashPaint.Wash(this, new Rect2(x, y, w, h), WashPaint.Wood, 0.66f, seed, 3);
             WashPaint.Wash(this, new Rect2(x, y + h * 0.62f, w, h * 0.38f), WashPaint.WoodDark, 0.40f, seed + 2f, 2);
             WashPaint.InkRect(this, new Rect2(x, y, w, h), 1.9f, WashPaint.Ink, seed + 3f);
@@ -1360,10 +1385,9 @@ public partial class HouseInteriorUi : CanvasLayer
             WashPaint.Pen(this, new Vector2(ex + 8, ey + eh - 14), new Vector2(ex + ew - 8, ey + eh - 14),
                 1.4f, WashPaint.Ink, _seed + 135f);
 
-            // 手摇发电机（木箱机身 + 飞轮 + 曲柄 + 皮带）
+            // 手摇发电机（v4.09: 机身贴图化 crate_indoor + 飞轮/曲柄/皮带仍程序化交互层）
             float gx = 36f, gy = 156f, gw = 138f, gh = 104f;
-            WashPaint.Wash(this, new Rect2(gx, gy, gw, gh), WashPaint.WoodDark, 0.66f, _seed + 140f, 3);
-            WashPaint.InkRect(this, new Rect2(gx, gy, gw, gh), 2.0f, WashPaint.Ink, _seed + 141f);
+            DrawCrate(gx, gy, gw, gh, _seed + 140f);
             DrawArc(new Vector2(gx + 52f, gy + 54f), 26f, 0, Mathf.Tau, 20,
                 new Color(0.34f, 0.32f, 0.28f, 0.9f), 4.0f, true);
             DrawCircle(new Vector2(gx + 52f, gy + 54f), 8f, new Color(0.26f, 0.24f, 0.20f, 0.9f));
