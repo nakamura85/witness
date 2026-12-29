@@ -361,7 +361,15 @@ public partial class InteriorRoom : Control
         // 家具开启动画（翻开后抽屉滑出 / 门摆开）
         foreach (var f in Furniture)
             if (f.Opened && f.OpenT < 1f)
-                f.OpenT = Mathf.Min(1f, f.OpenT + dt * (f.Type == FurnitureType.PictureFrame ? 0.72f : 3.2f));
+            {
+                float rate = f.Type switch
+                {
+                    FurnitureType.PictureFrame => 0.72f,
+                    FurnitureType.Desk => 0.95f,
+                    _ => 3.2f,
+                };
+                f.OpenT = Mathf.Min(1f, f.OpenT + dt * rate);
+            }
 
         // 掉落物理（实时下落 / 回弹 / 静止）
         PhysicsStep(dt);
@@ -1150,10 +1158,10 @@ public partial class InteriorForeground : Control
                 if (FrontSrc.TryGetValue((_room.Type, f.Type), out var dsrc))
                 {
                     var dd = BgRect(dsrc);
-                    float boxH = DeskPullH(f, dd);
-                    var boxRect = DeskBoxRect(dd, boxH);
-                    p.X = boxRect.Position.X + boxRect.Size.X * 0.5f + (k % 2 == 0 ? -spread : spread);
-                    p.Y = boxRect.Position.Y + boxRect.Size.Y * 0.55f;   // 落在抽屉盒贴图内
+                    var slot = DeskDrawerSlot(dd);
+                    float pull = DeskPullH(f, dd);
+                    p.X = slot.Position.X + slot.Size.X * 0.5f + (k % 2 == 0 ? -spread : spread);
+                    p.Y = slot.Position.Y + Mathf.Max(4f, pull * 0.35f);
                 }
             }
             bool near = _room.NearIndex >= 0 && _room.NearIndex < _room.Items.Count
@@ -1361,32 +1369,28 @@ public partial class InteriorForeground : Control
         }
     }
 
-    /// <summary>桌子「抽屉」拉出量：把自身桌裙纹理向下平移的距离。
-    /// DrawFurnitureFront 与 DrawContainerItems 共用，避免两处公式漂移导致物品落点错位。</summary>
+    /// <summary>v4.16 drawer slide distance: eased, capped above the floor line.
+    /// Shared by the front and the loot placement so items move with the drawer.</summary>
     private float DeskPullH(Furniture f, Rect2 dd)
     {
+        float e = f.OpenT * f.OpenT * (3f - 2f * f.OpenT);
         float apronH = dd.Size.Y;
-        return Mathf.Min(apronH * 0.9f * f.OpenT, InteriorRoom.FloorY - (dd.Position.Y + apronH) - 4f);
+        return Mathf.Min(apronH * 1.05f, InteriorRoom.FloorY - (dd.Position.Y + apronH) - 6f) * e;
     }
 
-    /// <summary>v3.98：拉出的抽屉盒贴图矩形。以桌宽为基准、按贴图比例(982×581)定高，
-    /// 底部不越过地板线；从桌裙下沿向下凸出 boxH。DrawFurnitureFront 与 DrawContainerItems 共用。</summary>
-    private Rect2 DeskBoxRect(Rect2 dd, float boxH)
+    private Rect2 DeskDrawerSlot(Rect2 dd)
     {
-        const float texAspect = 581f / 982f;          // 贴图高/宽
-        float w = dd.Size.X;
-        float boxW = w * 1.06f;                        // 略宽于桌裙，读作「拉出的盒体」
-        float boxHeight = boxW * texAspect;
-        // 底部不越地板线：空间不足则整体收窄盒子
-        float maxBottom = InteriorRoom.FloorY - 2f;
-        float top = dd.Position.Y + boxH;
-        if (top + boxHeight > maxBottom)
-        {
-            boxHeight = Mathf.Max(10f, maxBottom - top);
-            boxW = boxHeight / texAspect;
-        }
-        float x = dd.Position.X + (w - boxW) * 0.5f;
-        return new Rect2(x, top, boxW, boxHeight);
+        float w = dd.Size.X * 0.58f;
+        float h = dd.Size.Y * 0.74f;
+        return new Rect2(dd.Position.X + (dd.Size.X - w) * 0.5f,
+                         dd.Position.Y + (dd.Size.Y - h) * 0.5f, w, h);
+    }
+
+    private Rect2 DeskApronSrc(Rect2 src, float drawerW)
+    {
+        float srcW = drawerW / InteriorRoom.BgScale;
+        return new Rect2(src.Position.X + (src.Size.X - srcW) * 0.5f,
+                         src.Position.Y + 2f, srcW, src.Size.Y - 4f);
     }
 
     /// <summary>v3.99：挂画后的暗格 = 墙上凿出的「一个盒子大小」的洞，不再是铺满画框的竖长深井。
@@ -1625,30 +1629,34 @@ public partial class InteriorForeground : Control
 
         if (f.Type == FurnitureType.Desk)
         {
-            // v3.98 用户拍板 B 方案：抽屉 = 真实手绘贴图 drawer_box（立体木盒：顶板受光/侧板压暗/正面横木纹+圆拉手），
-            // 互动拉开后才从桌子边缘向外凸出显现。关态 OpenT≈0 时不画 ⇒ 桌子完整无缝（互动前隐藏）。
-            // 不再用「桌裙下移 + 程序化亮边/侧影/拉手」伪造——那套画风/角度与手绘桌不一致（用户明确否掉）。
+            // v4.16 real slide-out drawer: the face and cavity come from the desk apron
+            // itself, so the pull reads as one drawer sliding out of the table instead of
+            // a separate crate sitting in front of it. Only the small round knob is
+            // borrowed from drawer_box.png.
             if (mirror) DrawSetTransformMatrix(mirrorM);
-            float x = dst.Position.X;
-            float yTop = dst.Position.Y;          // 桌裙上沿（抽屉槽口）
-            float w = dst.Size.X;
-            float boxH = DeskPullH(f, dst);       // 抽屉拉出量（与 DrawContainerItems 同参）
-            if (_drawerBoxTex != null && ot > 0.02f)
+            float pull = DeskPullH(f, dst);
+            if (pull > 0.4f)
             {
-                // ① 桌体上的抽屉槽口：采样自身桌裙纹理压暗，读作「抽屉从这里抽出」（贴图资产、非平涂）
-                DrawTexRecess(new Rect2(x, yTop, w, Mathf.Max(6f, boxH * 0.5f)), src, 0.16f, ot);
-                // ② 拉出的抽屉盒：从桌裙下沿向外凸出（贴图 982×581，保持比例、底部不越地板线），
-                //    矩形由 DeskBoxRect 统一推导，与 DrawContainerItems 物品落点共用同一几何。
-                var boxRect = DeskBoxRect(dst, boxH);
-                DrawTextureRect(_drawerBoxTex, boxRect, false,
-                                new Color(1f, 1f, 1f, Mathf.Clamp(ot * 1.4f, 0f, 1f)));
-            }
-            else
-            {
-                // 贴图缺失兜底：仍用桌裙自身纹理下移 + 内腔，绝不凭空程序化木盒
-                float apronH = dst.Size.Y;
-                DrawTexRecess(new Rect2(x, yTop, w, boxH), src, 0.14f, ot);
-                DrawTextureRectRegion(_roomTex, new Rect2(x, yTop + boxH, w, apronH), src, new Color(1f, 1f, 1f, 1f));
+                var slot = DeskDrawerSlot(dst);
+                var apronSrc = DeskApronSrc(src, slot.Size.X);
+                float a = Mathf.Clamp(ot * 1.4f, 0f, 1f);
+                float cavityH = pull + 2f;
+                var cavity = new Rect2(slot.Position.X, slot.Position.Y, slot.Size.X, cavityH);
+                DrawTexRecess(cavity, apronSrc, 0.18f, a);
+                float sideW = Mathf.Min(5f, slot.Size.X * 0.04f);
+                DrawTexRecess(new Rect2(slot.Position.X, slot.Position.Y, sideW, cavityH), apronSrc, 0.34f, a);
+                DrawTexRecess(new Rect2(slot.Position.X + slot.Size.X - sideW, slot.Position.Y, sideW, cavityH), apronSrc, 0.34f, a);
+
+                var face = new Rect2(slot.Position.X, slot.Position.Y + pull, slot.Size.X, slot.Size.Y);
+                DrawTextureRectRegion(_roomTex, face, apronSrc, new Color(1.05f, 1.03f, 1.00f, 1f));
+                if (_drawerBoxTex != null)
+                {
+                    float kw = Mathf.Min(15f, slot.Size.Y * 0.5f);
+                    var knob = new Rect2(face.Position.X + (face.Size.X - kw) * 0.5f,
+                                         face.Position.Y + face.Size.Y * 0.52f - kw * 0.5f, kw, kw);
+                    DrawTextureRectRegion(_drawerBoxTex, knob, new Rect2(548f, 313f, 84f, 84f),
+                                          new Color(1f, 1f, 1f, 1f));
+                }
             }
             if (mirror) DrawSetTransformMatrix(Transform2D.Identity);
             return;
