@@ -365,6 +365,7 @@ public partial class InteriorRoom : Control
                 float rate = f.Type switch
                 {
                     FurnitureType.PictureFrame => 0.72f,
+                    FurnitureType.Cabinet => 0.85f,
                     FurnitureType.Desk => 0.95f,
                     _ => 3.2f,
                 };
@@ -1592,37 +1593,35 @@ public partial class InteriorForeground : Control
 
         if (f.Type == FurnitureType.Cabinet)
         {
-            // v3.98 收口：双开门绕「各自外侧竖直边」向柜体外推开。此前 theta 只到 55°、门板原地投影变窄，
-            // 中间只裂一条缝、整张柜内贴图被两侧门板盖住 ⇒ 读成「柜门没开」。改为：
-            //   ① 铰链在柜体左右外缘 x0 / x1，门板随开度向柜体「外侧」平移（左门往左、右门往右）；
-            //   ② 门板按 cos(θ) 收窄（90° 时正投影宽≈0），满开 θ≈88°，两扇门基本移出柜体宽之外；
-            //   ③ 门板来自柜体自身木纹裁片（贴图，非平涂），露出的是铺满 dst 的 cabinet_interior（带隔板）。
-            // 结果：关态两扇门并拢盖住整片柜面；开态两扇门推到柜体两侧外，中间整片带隔板的柜内可见。
+            // v4.17 slow two-door swing: both leaves hinge on the outer cabinet edges
+            // and rotate outward together, foreshortening by cos(theta) with a small
+            // outward offset and a dark thickness edge so the opening reads as a real
+            // pair of doors instead of panels sliding away.
+            float e = ot * ot * (3f - 2f * ot);
             float doorW = dst.Size.X * 0.5f;
             float h = dst.Size.Y;
             float yTop = dst.Position.Y;
-            float x0 = dst.Position.X;              // 左门外铰链（柜体左缘）
-            float x1 = dst.Position.X + dst.Size.X; // 右门外铰链（柜体右缘）
-            // 满开≈62°：cos≈0.47，两扇门在柜体左右外侧各留约半个门宽可见 ⇒ 读出「一左一右两扇门」；
-            // 同时门板已平移到柜体轮廓外，中间整片柜内敞开（含隔板），不被门盖住。
-            float theta = ot * 1.08f;
-            float c = Mathf.Cos(theta);
-            float swing = doorW * ot * 0.72f;       // 门板向柜体外侧平移量：满开时门内缘退到柜体外，柜内整片露出
+            float x0 = dst.Position.X;
+            float x1 = dst.Position.X + dst.Size.X;
+            float c = Mathf.Cos(e * 1.05f);
+            float pw = doorW * c;
+            float swing = doorW * 0.10f * e;
             Rect2 srcL = new Rect2(src.Position.X, src.Position.Y, src.Size.X * 0.5f, src.Size.Y);
             Rect2 srcR = new Rect2(src.Position.X + src.Size.X * 0.5f, src.Position.Y, src.Size.X * 0.5f, src.Size.Y);
+            float dim = 1f - 0.14f * e;
+            var tint = new Color(dim, dim, dim, 1f);
             var m = mirror ? mirrorM : Transform2D.Identity;
             DrawSetTransformMatrix(m);
-            // 左门：铰链 x0，向左侧外平移 swing，投影宽 doorW*c（贴着外缘逐渐转没）
-            DrawTextureRectRegion(_roomTex, new Rect2(x0 - swing, yTop, doorW * c, h), srcL, new Color(1f, 1f, 1f, 1f));
-            // 右门：铰链 x1，向右侧外平移 swing，投影宽 doorW*c
-            DrawTextureRectRegion(_roomTex, new Rect2(x1 + swing - doorW * c, yTop, doorW * c, h), srcR, new Color(1f, 1f, 1f, 1f));
+            DrawTextureRectRegion(_roomTex, new Rect2(x0 - swing, yTop, pw, h), srcL, tint);
+            DrawTextureRectRegion(_roomTex, new Rect2(x1 + swing - pw, yTop, pw, h), srcR, tint);
             DrawSetTransformMatrix(Transform2D.Identity);
-            // 门内沿暗边（门板厚度）：旋开时门板侧面露出一抹暗边，强化「立体门板已推开」
-            if (ot > 0.02f)
+            if (e > 0.02f)
             {
-                float edge = Mathf.Max(1.5f, doorW * c * 0.12f);
-                DrawRect(new Rect2(x0 - swing + doorW * c - edge, yTop, edge, h), new Color(0.18f, 0.12f, 0.08f, 0.7f * ot));
-                DrawRect(new Rect2(x1 + swing - doorW * c, yTop, edge, h),        new Color(0.18f, 0.12f, 0.08f, 0.7f * ot));
+                float edge = Mathf.Max(2f, pw * 0.18f);
+                DrawRect(new Rect2(x0 - swing + pw - edge, yTop, edge, h),
+                         new Color(0.18f, 0.12f, 0.08f, 0.7f * e));
+                DrawRect(new Rect2(x1 + swing - pw, yTop, edge, h),
+                         new Color(0.18f, 0.12f, 0.08f, 0.7f * e));
             }
             return;
         }
