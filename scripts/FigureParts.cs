@@ -61,6 +61,17 @@ public static class FigureParts
         /// <summary>桥接片在身体贴图上的左上角坐标。</summary>
         public int BridgeX;
         public int BridgeY;
+
+        public Texture2D ThighBack, ShinBack, KneeBack;
+        public Texture2D ThighFront, ShinFront, KneeFront;
+        public int KneeRow;
+        public float[] HipX = new float[2];
+        public float[] KneeX = new float[2];
+        public float[] FootX = new float[2];
+        public float[] ThighLen = new float[2];
+        public float[] ShinLen = new float[2];
+        public float[] ThighAng = new float[2];
+        public float[] ShinAng = new float[2];
     }
 
     /// <summary>
@@ -147,6 +158,7 @@ public static class FigureParts
         {
             p.Bridge = null;
         }
+        BuildTwoBone(stroked, mask, grow, W, H, cutRow, pad, pw, ph, split, p);
         return p;
     }
 
@@ -271,6 +283,117 @@ public static class FigureParts
             img.SetPixel(x, y, c);
         }
         return ImageTexture.CreateFromImage(img);
+    }
+
+    private const int KneeOverlap = 6;
+    private const float KneeRatio = 0.46f;
+    private const int KneePatchHalfH = 7;
+
+    private static void BuildTwoBone(Image stroked, bool[] mask, bool[] grow,
+                                     int W, int H, int cutRow, int pad, int pw, int ph,
+                                     int[] split, Parts p)
+    {
+        int groundY = H - 1;
+        while (groundY >= cutRow && !RowAny(mask, W, groundY)) groundY--;
+        if (groundY - cutRow < 14) return;
+
+        int kneeRow = Mathf.Clamp(
+            cutRow + Mathf.RoundToInt((groundY - cutRow) * KneeRatio),
+            cutRow + 6, groundY - 6);
+
+        for (int side = 0; side < 2; side++)
+        {
+            float hx = LegCenter(mask, W, cutRow, side, split);
+            float kx = LegCenter(mask, W, kneeRow, side, split);
+            float fx = LegCenter(mask, W, groundY, side, split);
+            if (float.IsNaN(hx) || float.IsNaN(kx) || float.IsNaN(fx)) return;
+            p.HipX[side] = hx + pad;
+            p.KneeX[side] = kx + pad;
+            p.FootX[side] = fx + pad;
+        }
+        p.KneeRow = kneeRow + pad;
+
+        for (int side = 0; side < 2; side++)
+        {
+            bool wantFront = side == 1;
+            int kx = Mathf.RoundToInt(p.KneeX[side]) - pad;
+            int halfW = LegHalfWidth(mask, W, kneeRow, side, split) + 5;
+            float hx = p.HipX[side] - pad;
+            float knx = p.KneeX[side] - pad;
+            float fx = p.FootX[side] - pad;
+
+            var thigh = Image.CreateEmpty(pw, ph, false, Image.Format.Rgba8);
+            var shin = Image.CreateEmpty(pw, ph, false, Image.Format.Rgba8);
+            var knee = Image.CreateEmpty(pw, ph, false, Image.Format.Rgba8);
+            thigh.Fill(new Color(0, 0, 0, 0));
+            shin.Fill(new Color(0, 0, 0, 0));
+            knee.Fill(new Color(0, 0, 0, 0));
+
+            for (int y = 0; y < H; y++)
+            for (int x = 0; x < W; x++)
+            {
+                int i = y * W + x;
+                if (!grow[i]) continue;
+                var c = stroked.GetPixel(x + pad, y + pad);
+                if (!(mask[i] || c.A > 0.12f)) continue;
+                if ((x >= split[y]) != wantFront) continue;
+
+                if (y >= cutRow - LegTopOverlap && y <= kneeRow + KneeOverlap)
+                    thigh.SetPixel(x + pad, y + pad, c);
+                if (y >= kneeRow - KneeOverlap && y <= H - 1)
+                    shin.SetPixel(x + pad, y + pad, c);
+                if (Mathf.Abs(y - kneeRow) <= KneePatchHalfH && Mathf.Abs(x - kx) <= halfW && c.A > 0.12f)
+                    knee.SetPixel(x + pad, y + pad, c);
+            }
+
+            float tdx = knx - hx;
+            float tdy = kneeRow - cutRow;
+            float sdx = fx - knx;
+            float sdy = groundY - kneeRow;
+            p.ThighLen[side] = Mathf.Sqrt(tdx * tdx + tdy * tdy);
+            p.ShinLen[side] = Mathf.Sqrt(sdx * sdx + sdy * sdy);
+            p.ThighAng[side] = Mathf.Atan2(tdy, tdx);
+            p.ShinAng[side] = Mathf.Atan2(sdy, sdx);
+
+            if (side == 0)
+            {
+                p.ThighBack = ImageTexture.CreateFromImage(thigh);
+                p.ShinBack = ImageTexture.CreateFromImage(shin);
+                p.KneeBack = ImageTexture.CreateFromImage(knee);
+            }
+            else
+            {
+                p.ThighFront = ImageTexture.CreateFromImage(thigh);
+                p.ShinFront = ImageTexture.CreateFromImage(shin);
+                p.KneeFront = ImageTexture.CreateFromImage(knee);
+            }
+        }
+    }
+
+    private static float LegCenter(bool[] mask, int W, int y, int side, int[] split)
+    {
+        int a = -1, b = -1;
+        for (int x = 0; x < W; x++)
+        {
+            if (!mask[y * W + x]) continue;
+            if ((x >= split[y]) != (side == 1)) continue;
+            if (a < 0) a = x;
+            b = x;
+        }
+        return a < 0 ? float.NaN : (a + b) * 0.5f;
+    }
+
+    private static int LegHalfWidth(bool[] mask, int W, int y, int side, int[] split)
+    {
+        int a = -1, b = -1;
+        for (int x = 0; x < W; x++)
+        {
+            if (!mask[y * W + x]) continue;
+            if ((x >= split[y]) != (side == 1)) continue;
+            if (a < 0) a = x;
+            b = x;
+        }
+        return a < 0 ? 6 : (b - a) / 2;
     }
 
     // ========== 小工具 ==========

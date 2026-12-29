@@ -109,6 +109,13 @@ public partial class SpriteActor : Node2D
     private int _pivotX, _pivotY;
     private float _texH;
 
+    private Sprite2D _thighFront, _shinFront, _kneeFront;
+    private Sprite2D _thighBack, _shinBack, _kneeBack;
+    private bool _twoBoneLegs;
+    private float[] _hipX, _kneeX, _footX, _thighLen, _shinLen, _thighAng, _shinAng;
+    private int _kneeRow;
+    private float _hipDrop;
+
     // v2.7 recoil: rotation around the hip line + compensation + upper body push back
     private float _recoilRot, _recoilBack;
 
@@ -172,8 +179,27 @@ public partial class SpriteActor : Node2D
             _hipPivot = new Vector2(_pivotX, _pivotY);
             _hipY = -(texH - parts.PivotY) * s;
 
-            _legBack = MakeMaskedLeg(parts.LegBack, s, texH);
-            _legFront = MakeMaskedLeg(parts.LegFront, s, texH);
+            if (parts.ThighFront != null && parts.ShinFront != null && parts.KneeFront != null &&
+                parts.ThighBack != null && parts.ShinBack != null && parts.KneeBack != null)
+            {
+                _twoBoneLegs = true;
+                _hipX = parts.HipX; _kneeX = parts.KneeX; _footX = parts.FootX;
+                _thighLen = parts.ThighLen; _shinLen = parts.ShinLen;
+                _thighAng = parts.ThighAng; _shinAng = parts.ShinAng;
+                _kneeRow = parts.KneeRow;
+
+                _thighBack = MakeSegment(parts.ThighBack, _hipX[0], _pivotY, s, texH);
+                _shinBack = MakeSegment(parts.ShinBack, _kneeX[0], _kneeRow, s, texH);
+                _kneeBack = MakeSegment(parts.KneeBack, _kneeX[0], _kneeRow, s, texH);
+                _thighFront = MakeSegment(parts.ThighFront, _hipX[1], _pivotY, s, texH);
+                _shinFront = MakeSegment(parts.ShinFront, _kneeX[1], _kneeRow, s, texH);
+                _kneeFront = MakeSegment(parts.KneeFront, _kneeX[1], _kneeRow, s, texH);
+            }
+            else
+            {
+                _legBack = MakeMaskedLeg(parts.LegBack, s, texH);
+                _legFront = MakeMaskedLeg(parts.LegFront, s, texH);
+            }
 
             // v2.7: the torso rotation pivot moves from "top of head" to "hip line".
             // The old way did _torso.Position = (0, -texH*s) with Centered=false,
@@ -255,9 +281,23 @@ public partial class SpriteActor : Node2D
 
         // 立绘子容器：所有 Sprite2D 都 AddChild 到 _flip
         AddChild(_flip);
-        _flip.AddChild(_legBack);
+        if (_twoBoneLegs)
+        {
+            _flip.AddChild(_thighBack);
+            _flip.AddChild(_shinBack);
+            _flip.AddChild(_kneeBack);
+        }
+        else
+            _flip.AddChild(_legBack);
         _flip.AddChild(_torso);
-        _flip.AddChild(_legFront);
+        if (_twoBoneLegs)
+        {
+            _flip.AddChild(_thighFront);
+            _flip.AddChild(_shinFront);
+            _flip.AddChild(_kneeFront);
+        }
+        else
+            _flip.AddChild(_legFront);
         if (_hip != null) _flip.AddChild(_hip);      // 髋片最后绘制，盖在最上层
 
         // —— 军人标准专姿立绘（玩家与日军）：瞄准/蹲/趴/掷弹不再用纸娃娃刚性变形，
@@ -326,6 +366,88 @@ public partial class SpriteActor : Node2D
         return leg;
     }
 
+    private Sprite2D MakeSegment(Texture2D tex, float pivotX, float pivotY, float s, float texH)
+    {
+        var seg = new Sprite2D
+        {
+            Texture = tex,
+            Centered = false,
+            Scale = new Vector2(s, s),
+            Offset = new Vector2(-pivotX, -pivotY),
+            Position = new Vector2(pivotX * s, (pivotY - texH) * s),
+        };
+        seg.Material = _mat;
+        return seg;
+    }
+
+    private static Vector2 SolveKnee(Vector2 hip, Vector2 foot, float l1, float l2)
+    {
+        var d = foot - hip;
+        float dist = Mathf.Clamp(d.Length(), 0.01f, l1 + l2 - 0.05f);
+        var dir = d.Normalized();
+        float a = (l1 * l1 - l2 * l2 + dist * dist) / (2f * dist);
+        float h = Mathf.Sqrt(Mathf.Max(0f, l1 * l1 - a * a));
+        var perp = new Vector2(dir.Y, -dir.X);
+        return hip + dir * a + perp * h;
+    }
+
+    private void SetTwoBoneLeg(int side, Vector2 hipTarget, Vector2 footTarget)
+    {
+        float s = _s;
+        var knee = SolveKnee(hipTarget, footTarget, _thighLen[side] * s, _shinLen[side] * s);
+        float thighRot = (knee - hipTarget).Angle() - _thighAng[side];
+        float shinRot = (footTarget - knee).Angle() - _shinAng[side];
+
+        Sprite2D thigh, shin, kneePatch;
+        if (side == 0) { thigh = _thighBack; shin = _shinBack; kneePatch = _kneeBack; }
+        else { thigh = _thighFront; shin = _shinFront; kneePatch = _kneeFront; }
+
+        thigh.Position = hipTarget;
+        thigh.Rotation = thighRot;
+        shin.Position = knee;
+        shin.Rotation = shinRot;
+        kneePatch.Position = knee;
+        kneePatch.Rotation = (thighRot + shinRot) * 0.5f;
+    }
+
+    private float UpdateTwoBone(float P, bool standingWalk, bool crouchWalk, bool air,
+                                float moveBlend, float landT)
+    {
+        float s = _s;
+        float bounce = standingWalk ? (0.5f + 0.5f * Mathf.Cos(P * 2f)) * moveBlend : 0f;
+        float hipDrop;
+        if (Crouched || crouchWalk) hipDrop = 14f;
+        else if (air) hipDrop = -2f;
+        else if (Prone) hipDrop = Height * 0.42f;
+        else hipDrop = -bounce * 2.5f + landT * 2.2f;
+        _hipDrop = hipDrop;
+
+        for (int side = 0; side < 2; side++)
+        {
+            float hipY = Prone ? -Height * 0.22f : (_pivotY - _texH) * s + hipDrop;
+            var hip = new Vector2(_hipX[side] * s, hipY);
+            var foot = new Vector2(_footX[side] * s, 0f);
+            if (Prone)
+                foot = new Vector2(foot.X - Height * 0.42f, -2f);
+            else if (air)
+                foot = new Vector2(foot.X - 3f, -9f);
+            else if (standingWalk)
+            {
+                float ph = side == 1 ? P : P + Mathf.Pi;
+                float swing = Mathf.Sin(ph) * moveBlend;
+                float lift = Mathf.Max(0f, Mathf.Cos(ph)) * moveBlend;
+                foot = new Vector2(foot.X + swing * 9f, -lift * 7f);
+            }
+            else if (crouchWalk)
+            {
+                float ph = side == 1 ? P : P + Mathf.Pi;
+                foot = new Vector2(foot.X + Mathf.Sin(ph) * 4f * moveBlend, 0f);
+            }
+            SetTwoBoneLeg(side, hip, foot);
+        }
+        return hipDrop;
+    }
+
     public override void _Process(double delta)
     {
         if (_torso == null) return;
@@ -392,7 +514,13 @@ public partial class SpriteActor : Node2D
         if (ptex != null)
         {
             var sz = ptex.GetSize();
-            _torso.Visible = false; _legBack.Visible = false; _legFront.Visible = false;
+            _torso.Visible = false;
+            if (_twoBoneLegs)
+            {
+                _thighBack.Visible = false; _shinBack.Visible = false; _kneeBack.Visible = false;
+                _thighFront.Visible = false; _shinFront.Visible = false; _kneeFront.Visible = false;
+            }
+            else { _legBack.Visible = false; _legFront.Visible = false; }
             if (_hip != null) _hip.Visible = false;
             _pose.Texture = ptex;
 
@@ -432,7 +560,13 @@ public partial class SpriteActor : Node2D
         if (_pose != null && _pose.Visible)
         {
             _pose.Visible = false;
-            _torso.Visible = true; _legBack.Visible = true; _legFront.Visible = true;
+            _torso.Visible = true;
+            if (_twoBoneLegs)
+            {
+                _thighBack.Visible = true; _shinBack.Visible = true; _kneeBack.Visible = true;
+                _thighFront.Visible = true; _shinFront.Visible = true; _kneeFront.Visible = true;
+            }
+            else { _legBack.Visible = true; _legFront.Visible = true; }
             _poseMuzzle = new Vector2(float.NaN, float.NaN);
         }
 
@@ -501,9 +635,16 @@ public partial class SpriteActor : Node2D
 
         // 非站立分支不抬脚（蹲/跳/匍匐的抬脚由各自姿态本身表达）
         if (!standingWalk) { _frontFootLift = 0f; _backFootLift = 0f; }
-        frontK *= legK; backK *= legK;   // 叠加落地缓冲压缩
-        SetLeg(_legFront, frontRot, frontK, Prone ? -Height * 0.26f : float.NaN, _frontFootLift);
-        SetLeg(_legBack, backRot, backK, Prone ? -Height * 0.24f : float.NaN, _backFootLift);
+        if (_twoBoneLegs)
+        {
+            UpdateTwoBone(P, standingWalk, crouchWalk, air, _moveBlend, _landT);
+        }
+        else
+        {
+            frontK *= legK; backK *= legK;   // 叠加落地缓冲压缩
+            SetLeg(_legFront, frontRot, frontK, Prone ? -Height * 0.26f : float.NaN, _frontFootLift);
+            SetLeg(_legBack, backRot, backK, Prone ? -Height * 0.24f : float.NaN, _backFootLift);
+        }
 
         // —— 躯干：步伐起伏 + 前倾 + 后坐 + 蹲压 + 落地缓冲 ——
         float torsoY = -Height;
@@ -581,10 +722,17 @@ public partial class SpriteActor : Node2D
         if (_landT > 0f && !Crouched)
             torsoScale = new Vector2(torsoScale.X * (1f + 0.04f * _landT),
                                      torsoScale.Y * (1f - 0.07f * _landT));
+        if (_twoBoneLegs && (Crouched || crouchWalk))
+            torsoScale = Vector2.One;
 
         // 腿压缩后脚仍在地面：躯干跟着下沉，髋部不脱节
         // （蹲/匍匐已在各自分支里对齐髋线，再叠加会把躯干压进地里——正是"蹲下姿势奇怪"的根源）
-        if (!low)
+        if (_twoBoneLegs)
+        {
+            torsoY += _hipDrop;
+            torsoRot *= 0.5f;
+        }
+        else if (!low)
             torsoY += (1f - legK) * (-_hipY);
 
         // v3.6: general hip glue. ANY torso rotation (walk lean, aim lean,
@@ -631,8 +779,16 @@ public partial class SpriteActor : Node2D
 
         var tint = new Color(1f, 1f, 1f, 1f).Lerp(new Color(1f, 0.88f, 0.88f, 1f), HurtFlash * 0.9f);
         _torso.Modulate = tint;
-        _legFront.Modulate = tint;
-        _legBack.Modulate = tint;
+        if (_twoBoneLegs)
+        {
+            _thighFront.Modulate = tint; _shinFront.Modulate = tint; _kneeFront.Modulate = tint;
+            _thighBack.Modulate = tint; _shinBack.Modulate = tint; _kneeBack.Modulate = tint;
+        }
+        else
+        {
+            _legFront.Modulate = tint;
+            _legBack.Modulate = tint;
+        }
         if (_hip != null)
         {
             _hip.Modulate = tint;
