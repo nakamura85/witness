@@ -167,7 +167,7 @@ public static class MangaSceneArt
     /// 用在江桥钢板桥面上，不让道砟盖住铆钉钢板。
     /// </summary>
     public static void RailTile(CanvasItem c, float x, float railY, float width,
-        bool flip = false, bool deckOnly = false)
+        bool flip = false, bool deckOnly = false, float scale = 1f)
     {
         if (width <= 1f) return;
         Load();
@@ -178,14 +178,14 @@ public static class MangaSceneArt
         }
 
         var ts = _rail.GetSize();
-        float frac = Mathf.Clamp(width / RailTileW, 0.02f, 1f);
+        float frac = Mathf.Clamp(width / (RailTileW * scale), 0.02f, 1f);
         float srcW = ts.X * frac;
         // v3.72b：桥面钢轨加高到 46px（田野段 52px），消除「大轨上桥缩成小轨」的观感；
         // 同时多取贴图上段(0.85)让钢轨+枕木比例与田野段一致，仅不画最底部道砟以露出钢板铆钉。
         float srcH = deckOnly ? ts.Y * 0.85f : ts.Y;
-        float destH = deckOnly ? 46f : RailTileH;
+        float destH = (deckOnly ? 46f : RailTileH) * scale;
         var src = new Rect2(flip ? ts.X - srcW : 0f, 0f, srcW, srcH);
-        var dest = new Rect2(x, railY + RailTopOffset, width, destH);
+        var dest = new Rect2(x, railY + RailTopOffset * scale, width, destH);
         var white = new Color(1f, 1f, 1f, 1f);
 
         if (flip)
@@ -206,10 +206,10 @@ public static class MangaSceneArt
     /// 弹着点）整段精确收口，不会把缺口糊成一大块空白。
     /// </summary>
     public static void RailRun(CanvasItem c, float x0, float x1, float railY,
-        Func<float, bool> isGap = null, bool deckOnly = false)
+        Func<float, bool> isGap = null, bool deckOnly = false, float scale = 1f)
     {
         const float Probe = 6f;
-        const float Step = RailTileW - 6f;
+        float Step = (RailTileW - 6f) * scale;
         bool hasGap = isGap != null;
         float cursor = x0;
         bool prevGap = false;
@@ -222,7 +222,7 @@ public static class MangaSceneArt
             bool gapRight = hasGap && cursor < x1 && isGap(cursor);
 
             // 段两端的接地软阴影：消除「铁轨像浮在地面之上、底边一条硬直线」的观感
-            c.DrawRect(new Rect2(start, railY + RailTileH - 3f, cursor - start, 7f),
+            c.DrawRect(new Rect2(start, railY + (RailTileH - 3f) * scale, cursor - start, 7f * scale),
                 new Color(0.08f, 0.07f, 0.06f, 0.16f));
 
             // 每一处缺口的两端都画炸断的轨头 + 翻起碎石（不是干净的贴图切口）。
@@ -235,8 +235,8 @@ public static class MangaSceneArt
             int idx = 0;
             while (p < cursor)
             {
-                float w = Mathf.Min(RailTileW, cursor - p);
-                RailTile(c, p, railY, w, (idx & 1) == 1, deckOnly);
+                float w = Mathf.Min(RailTileW * scale, cursor - p);
+                RailTile(c, p, railY, w, (idx & 1) == 1, deckOnly, scale);
                 p += Step;
                 idx++;
             }

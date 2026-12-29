@@ -147,6 +147,9 @@ public partial class EnterableHouse : Node2D
         // 雪白墙脚膨胀（用户截图：车站石基下缘一圈白纸屑状絮状物）。
         // 由关卡在构建时设置 AutumnSeason（N918Level=true, JiangqiaoLevel=false）。
         bool autumn = AutumnSeason || _texName.EndsWith("_autumn");
+        bool squareStoneBase = _texName == "train_station";
+        if (!squareStoneBase)
+        {
         var swellCol = autumn ? new Color(0.60f, 0.53f, 0.37f, 0.95f)
                               : new Color(0.90f, 0.92f, 0.95f, 0.95f);
         float swellW = _w * 0.70f;
@@ -167,6 +170,7 @@ public partial class EnterableHouse : Node2D
         DrawSetTransform(new Vector2(_w * 0.5f, gl + 9f), 0, new Vector2((_w * 0.84f) / 40f, 0.30f));
         DrawTextureRect(SoftSnow.Blob(bankCol, 0.92f), new Rect2(-20f, -20f, 40f, 40f), false);
         DrawSetTransform(Vector2.Zero, 0, Vector2.One);
+        }
 
         // v4.13: scattered base stones removed. The deterministic DrawCircle
         // beads (2.5~6.5px + highlight dot) read as grey balls scattered on

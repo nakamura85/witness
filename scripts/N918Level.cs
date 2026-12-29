@@ -3101,15 +3101,33 @@ public partial class N918Level : Node2D
             // 里底部那条浅色横带）。改旱地土坎：比地面深一档的前景土色，
             // 坎沿保留一道浅土色棱线 + 下方暗土。
             var crest = new List<Vector2>();
-            for (float x = -1400; x <= 7600; x += 120)
-                crest.Add(new Vector2(x, 722 + Mathf.Sin(x * 0.006f) * 9f + Mathf.Sin(x * 0.021f) * 4f));
+            for (float x = -1400; x <= 7600; x += 48)
+                crest.Add(new Vector2(x, 722f + Mathf.Sin(x * 0.006f) * 9f
+                    + Mathf.Sin(x * 0.021f) * 4f + Mathf.Sin(x * 0.073f) * 2.8f
+                    + Mathf.Sin(x * 0.137f + 1.2f) * 1.9f + Mathf.Sin(x * 0.311f + 2.4f) * 1.1f));
             var bank = new List<Vector2>(crest);
             bank.Add(new Vector2(7600, 900));
             bank.Add(new Vector2(-1400, 900));
             DrawColoredPolygon(bank.ToArray(), new Color(0.58f, 0.51f, 0.35f));
-            DrawPolyline(crest.ToArray(), new Color(0.74f, 0.66f, 0.46f, 0.55f), 4f, true);
-            DrawPolyline(crest.Select(p => p + new Vector2(0, 10)).ToArray(),
-                new Color(0.44f, 0.39f, 0.27f, 0.35f), 8f, true);
+            var foreTex = Tex("fore_bank_wash");
+            if (foreTex != null)
+            {
+                var fsz = foreTex.GetSize();
+                for (float x = -1400f; x < 7600f; x += 128f)
+                {
+                    float mid = x + 64f;
+                    float top = 724f + Mathf.Sin(mid * 0.006f) * 9f
+                        + Mathf.Sin(mid * 0.021f) * 4f + Mathf.Sin(mid * 0.073f) * 2.8f
+                        + Mathf.Sin(mid * 0.137f + 1.2f) * 1.9f + Mathf.Sin(mid * 0.311f + 2.4f) * 1.1f;
+                    float sx = Mathf.PosMod(x, fsz.X);
+                    float sw = Mathf.Min(128f, fsz.X - sx);
+                    DrawTextureRectRegion(foreTex, new Rect2(x, top, 128f, 900f - top),
+                        new Rect2(sx, 0f, sw, fsz.Y), new Color(1f, 1f, 1f, 0.95f));
+                }
+            }
+            for (int i = 0; i < crest.Count - 3; i += 4)
+                DrawPolyline(crest.GetRange(i, 3).ToArray(),
+                    new Color(0.74f, 0.66f, 0.46f, 0.20f), 2f, false);
 
             // v3.64 初秋野地成片：按斑块密集铺贴，斑块内 60~110px 一丛、
             // 前后交叠，斑块间只留窄空地；与地面程序化草丛（DrawGroundDetailing）
@@ -3126,7 +3144,9 @@ public partial class N918Level : Node2D
                 {
                     if (!InsideHouseFootprint(px, 24f))
                     {
-                        float baseY = 722f + Mathf.Sin(px * 0.006f) * 9f;
+                        float baseY = 722f + Mathf.Sin(px * 0.006f) * 9f
+                            + Mathf.Sin(px * 0.021f) * 4f + Mathf.Sin(px * 0.073f) * 2.8f
+                            + Mathf.Sin(px * 0.137f + 1.2f) * 1.9f + Mathf.Sin(px * 0.311f + 2.4f) * 1.1f;
                         Sprite("grass", new Vector2(px, baseY + 3f),
                             26f + reedRng.Randf() * 18f, 0.95f, flip: reedRng.Randf() < 0.5f);
                         Sprite("grass", new Vector2(px + reedRng.RandfRange(-16f, 16f), baseY + 5f),
@@ -3332,6 +3352,8 @@ public partial class N918Level : Node2D
         /// 连贯的轨——那里是「被炸毁后抬走的残迹」。
         /// </summary>
         internal const float RailStartX = 4704f;
+        internal const float RailY = GroundY - 104f;
+        internal const float RailScale = 0.72f;
 
         public GroundArt(N918Level l) { _l = l; }
 
@@ -3420,8 +3442,10 @@ public partial class N918Level : Node2D
         {
             // —— 雪地本体 ——
             var surface = new List<Vector2>();
-            for (float x = -400; x <= WorldW + 600; x += 44)
-                surface.Add(new Vector2(x, GroundY - Mathf.Sin(x * 0.008f) * 2.2f - Mathf.Sin(x * 0.031f) * 1.1f));
+            for (float x = -400; x <= WorldW + 600; x += 24)
+                surface.Add(new Vector2(x, GroundY - Mathf.Sin(x * 0.008f) * 2.2f
+                    - Mathf.Sin(x * 0.031f) * 1.1f - Mathf.Sin(x * 0.117f + 0.6f) * 0.9f
+                    - Mathf.Sin(x * 0.263f) * 0.5f));
             var ground = new List<Vector2>(surface);
             ground.Add(new Vector2(WorldW + 600, 900));
             ground.Add(new Vector2(-400, 900));
@@ -3635,7 +3659,7 @@ public partial class N918Level : Node2D
             // 且只画 RailStartX(4704) 以东的轨段。之前它仍画在前景地面线上：
             // 全场焦痕 / 翘轨头 / 碎石散在玩家脚下，就是用户截图里
             // 「零零碎碎的东西」（灰球=DrawBareGround 岩石，白雾=FogScreen 屏幕雾）。
-            float railY = GroundY - 58f;
+            float railY = RailY;
             for (int i = 0; i < _craterX.Length; i++)
             {
                 float cx = _craterX[i];
@@ -3827,8 +3851,8 @@ public partial class N918Level : Node2D
             // railY=-58 后：道砟带 GroundY-78..-26、阴影 -9..-2，全部收在
             // 地面线以上，前景脚下干干净净；车站底基(GroundY+8)仍在带下，
             // 「轨从站体后方穿过」的遮挡关系不变。
-            float railY = GroundY - 58f;
-            float endX = 5390f;
+            float railY = RailY;
+            float endX = WorldW + 120f;
             float breakL = LiutiaohuBreakX;
             float breakR = LiutiaohuBreakX + LiutiaohuBreakW;
 
@@ -3863,7 +3887,7 @@ public partial class N918Level : Node2D
             // 钢色轨条都是画出来的，不再是等距小矩形 + 笔直 DrawLine）。
             // 断口 / 弹坑 / 弹着点由 InGap 精确收口，两端仍用 TornRailEnd
             // 画上翘的焦黑轨头。贴图缺失时自动走带笔触的程序化兜底。
-            MangaSceneArt.RailRun(this, StartX, endX, railY, InGap);
+            MangaSceneArt.RailRun(this, StartX, endX, railY, InGap, false, RailScale);
 
             // v4.11: 断轨口贴图已改为上方 GroundArt 背景层绘制（RailRun 之前）。
             // 旧的 z=-9 独立前景节点 AddRailBlastProp() 已删除——它会压在
@@ -3944,12 +3968,14 @@ public partial class N918Level : Node2D
             // 护坡贴在 GroundY-26..-10，与前景地面线之间留 10px 洗地间隙。
             // v4.11: 起点 3940 → RailStartX(4704)——轨从站后起铺，护坡（轨的路基）
             // 不能再横在站前空隙里，否则一条悬空的暗带读成雾霾/前景土坎。
+            float bandTop = RailY + (MangaSceneArt.RailTopOffset + MangaSceneArt.RailTileH) * RailScale;
+            float bandEnd = WorldW + 160f;
             DrawColoredPolygon(new[]
             {
-                new Vector2(RailStartX, GroundY - 26f), new Vector2(WorldW + 100f, GroundY - 26f),
-                new Vector2(WorldW + 100f, GroundY - 10f), new Vector2(RailStartX, GroundY - 10f),
+                new Vector2(RailStartX, bandTop), new Vector2(bandEnd, bandTop),
+                new Vector2(bandEnd, bandTop + 26f), new Vector2(RailStartX, bandTop + 26f),
             }, new Color(0.44f, 0.39f, 0.29f, 0.55f));
-            DrawLine(new Vector2(RailStartX, GroundY - 26f), new Vector2(WorldW + 100f, GroundY - 26f),
+            DrawLine(new Vector2(RailStartX, bandTop), new Vector2(bandEnd, bandTop),
                 ink, 2.4f, false);
 
             // 南满铁路里程碑（v3.87）：矮方石柱，按真实形制 + 全局钢笔淡彩风格重绘为贴图资产。
@@ -3959,12 +3985,14 @@ public partial class N918Level : Node2D
             _kilometerTex ??= GD.Load<Texture2D>("res://assets/art/props/railway_kilometer_post.png");
             if (_kilometerTex != null)
             {
-                DrawTextureRect(_kilometerTex, new Rect2(5352f, GroundY - 26f - 46f, 24f, 46f), false);
+                DrawTextureRect(_kilometerTex, new Rect2(5352f, bandTop - 46f * RailScale,
+                    24f * RailScale, 46f * RailScale), false);
             }
             else
             {
                 // 贴图缺失兜底：保持原白块轮廓，避免标记消失
-                DrawRect(new Rect2(5352f, GroundY - 26f - 46f, 24f, 46f), stone);
+                DrawRect(new Rect2(5352f, bandTop - 46f * RailScale,
+                    24f * RailScale, 46f * RailScale), stone);
             }
 
             // 柳条湖站牌 v4.09 已移至独立前景节点 AddStationBoard()（z=1，
