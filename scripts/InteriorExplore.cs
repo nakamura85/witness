@@ -360,7 +360,8 @@ public partial class InteriorRoom : Control
 
         // 家具开启动画（翻开后抽屉滑出 / 门摆开）
         foreach (var f in Furniture)
-            if (f.Opened && f.OpenT < 1f) f.OpenT = Mathf.Min(1f, f.OpenT + dt * 3.2f);
+            if (f.Opened && f.OpenT < 1f)
+                f.OpenT = Mathf.Min(1f, f.OpenT + dt * (f.Type == FurnitureType.PictureFrame ? 0.72f : 3.2f));
 
         // 掉落物理（实时下落 / 回弹 / 静止）
         PhysicsStep(dt);
@@ -575,7 +576,7 @@ public partial class InteriorRoom : Control
         RoomType.CommOutpost => new (string, string[])[]
         {
             ("cab",   new[] { "ammo", "medkit", "letter", "grenade" }),
-            ("pic",   new[] { "grenade", "will", "clue", "ammo" }),
+            ("pic",   new[] { "grenade", "will", "clue", "ammo", "medkit" }),
             ("desk",  new[] { "letter", "clue", "will" }),
             ("stove", new[] { "will", "ash" }),
         },
@@ -588,7 +589,7 @@ public partial class InteriorRoom : Control
         _ => new (string, string[])[]
         {
             ("cab",   new[] { "ammo", "letter", "medkit", "will" }),
-            ("pic",   new[] { "grenade", "will", "clue", "ammo" }),
+            ("pic",   new[] { "grenade", "will", "clue", "ammo", "medkit" }),
             ("desk",  new[] { "letter", "clue" }),
             ("stove", new[] { "will", "ash" }),
         },
@@ -1540,19 +1541,47 @@ public partial class InteriorForeground : Control
 
         if (f.Type == FurnitureType.PictureFrame)
         {
-            // v4.00 挂画物理卷轴模型（用户 2026-11-15 img1/2/3 反馈）：
-            // 用户原话「天杆和地杆是黏在一起了吧，因为挂画的画部分是卷起来的状态」。
-            // 真实挂轴上卷 = 整幅画(天杆+画心+地杆)从下往上收拢，最终卷成「一根卷轴」挂在天杆处；
-            // 卷起态画面 = 细天杆 + 紧贴其下的一卷压缩画(内含地杆圆轴头)，只有一组、无第二根杆。
-            // 实现：整张 src 等比压缩到"剩余高度"里 —— ot=0 满幅 H，ot=1 压到一卷厚度 rollH。
-            // 这样天杆/画心/地杆随压缩自然挤到一起，地杆圆轴头始终在卷底，零拼缝、零程序化纯色。
+            // v4.15 scroll roll-up: unrolled paper stays 1:1 while the bottom rod travels
+            // upward and gathers the rolled part into one cylinder, so the wall niche
+            // behind it gets revealed slowly instead of the whole scroll squashing flat.
             if (mirror) DrawSetTransformMatrix(mirrorM);
-            float H = dst.Size.Y, W = dst.Size.X, top = dst.Position.Y, left = dst.Position.X;
-            float rollH = H * 0.16f;                       // 全开时一卷的厚度(含天杆与地杆轴头)
-            float shownH = Mathf.Lerp(H, rollH, ot);       // 可见画幅：满幅 → 一卷
-            var shownDst = new Rect2(left, top, W, shownH);
-            // 源整幅等比压到 shownH：源始终取全幅，故天杆在上、画心居中、地杆轴头在下都保留。
-            DrawTextureRectRegion(_roomTex, shownDst, src, new Color(1f, 1f, 1f, 1f));
+            float fullH = dst.Size.Y, W = dst.Size.X, top = dst.Position.Y, left = dst.Position.X;
+            float srcH = src.Size.Y;
+            float topH = fullH * 0.065f, rodH = fullH * 0.075f, rollMaxH = fullH * 0.12f;
+            float topSrcH = srcH * 0.065f, rodSrcH = srcH * 0.075f;
+            float paperSrcH = srcH - topSrcH - rodSrcH;
+            float ease = ot * ot * (3f - 2f * ot);
+            float remain = 1f - ease;
+            float paperH = (fullH - topH - rodH) * remain;
+            float rollBodyH = (rollMaxH - rodH) * ease;
+            float unrolledSrcH = paperSrcH * remain;
+            float overlap = ease > 0.005f ? Mathf.Min(1.5f, paperH) : 0f;
+
+            DrawTextureRectRegion(_roomTex, new Rect2(left, top, W, topH),
+                new Rect2(src.Position.X, src.Position.Y, src.Size.X, topSrcH),
+                new Color(1f, 1f, 1f, 1f));
+            float bodyTop = top + topH;
+
+            if (unrolledSrcH > 0.5f)
+                DrawTextureRectRegion(_roomTex,
+                    new Rect2(left, bodyTop - overlap, W, paperH + overlap),
+                    new Rect2(src.Position.X, src.Position.Y + topSrcH, src.Size.X, unrolledSrcH),
+                    new Color(1f, 1f, 1f, 1f));
+
+            if (rollBodyH > 0.5f)
+            {
+                float rollSrcH = Mathf.Min(paperSrcH - unrolledSrcH, paperSrcH * 0.28f);
+                DrawTextureRectRegion(_roomTex,
+                    new Rect2(left, bodyTop + paperH, W, rollBodyH),
+                    new Rect2(src.Position.X, src.Position.Y + topSrcH + unrolledSrcH,
+                              src.Size.X, rollSrcH),
+                    new Color(0.88f, 0.86f, 0.82f, 1f));
+            }
+
+            DrawTextureRectRegion(_roomTex,
+                new Rect2(left, bodyTop + paperH + rollBodyH, W, rodH),
+                new Rect2(src.Position.X, src.Position.Y + srcH - rodSrcH, src.Size.X, rodSrcH),
+                new Color(1f, 1f, 1f, 1f));
             if (mirror) DrawSetTransformMatrix(Transform2D.Identity);
             return;
         }
